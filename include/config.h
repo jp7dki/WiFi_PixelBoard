@@ -16,10 +16,10 @@ constexpr uint8_t PIN_I2C_SDA  = 2;   // 注意: ストラッピングピン。�
 constexpr uint8_t PIN_I2C_SCL  = 3;
 constexpr uint8_t PIN_RTC_INT  = 0;   // RX8900 /INT (アクティブ L, 1秒割り込みに使用)
 constexpr uint8_t PIN_BUTTON   = 6;   // 押しボタン: 短押しでモード切替
-constexpr uint8_t PIN_LEVER_CCW_SMALL = 8; // 注意: ストラッピングピン(書き込み時に倒さないこと)
-constexpr uint8_t PIN_LEVER_CCW_LARGE = 7;
-constexpr uint8_t PIN_LEVER_CW_SMALL  = 4;
-constexpr uint8_t PIN_LEVER_CW_LARGE  = 5;
+constexpr uint8_t PIN_LEVER_CCW_SMALL = 8; // 輝度 少し下げる。注意: ストラッピングピン(書き込み時に倒さないこと)
+constexpr uint8_t PIN_LEVER_CCW_LARGE = 7; // 輝度 大きく下げる
+constexpr uint8_t PIN_LEVER_CW_SMALL  = 4; // 輝度 少し上げる
+constexpr uint8_t PIN_LEVER_CW_LARGE  = 5; // 輝度 大きく上げる
 
 // I2C 速度: 外付けプルアップが無く内部プルアップ(約45kΩ)のみのため、
 // 信号の立ち上がりが遅い。RTC は速度不要なので標準(100kHz)より大きく落とす。
@@ -47,6 +47,33 @@ constexpr uint32_t LED_CURRENT_BUDGET_MA =
     TOTAL_CURRENT_LIMIT_MA - MCU_RESERVED_MA - SAFETY_MARGIN_MA;
 // SK6812-EC20: 1 色あたり最大 12mA (値 255 のとき)
 constexpr uint32_t LED_MA_PER_CHANNEL = 12;
+
+// ---------------------------------------------------------------------
+// 輝度
+// ---------------------------------------------------------------------
+// 人の目は暗い側の変化に敏感なので、段階は等間隔ではなく指数的に増やす。
+// (値 255 でも電流リミッタが別途効くので、ここは見た目の調整用)
+constexpr uint8_t BRIGHTNESS_TABLE[] = {
+    2, 4, 6, 9, 13, 18, 25, 34, 46, 61, 80, 104, 134, 170, 212, 255,
+};
+constexpr uint8_t BRIGHTNESS_LEVEL_COUNT =
+    sizeof(BRIGHTNESS_TABLE) / sizeof(BRIGHTNESS_TABLE[0]);
+constexpr uint8_t BRIGHTNESS_DEFAULT_LEVEL = 6;   // 起動時の段階
+constexpr uint8_t BRIGHTNESS_STEP_SMALL    = 1;   // レバー小で変わる段数
+constexpr uint8_t BRIGHTNESS_STEP_LARGE    = 4;   // レバー大で変わる段数
+
+// ---------------------------------------------------------------------
+// スイッチ入力
+// ---------------------------------------------------------------------
+constexpr uint32_t INPUT_SAMPLE_INTERVAL_MS = 5;    // 読み取り周期
+constexpr uint32_t INPUT_DEBOUNCE_MS        = 30;   // この時間変化が無ければ確定(チャタリング除去)
+constexpr uint32_t LEVER_REPEAT_DELAY_MS    = 500;  // 倒し続けたときにリピートが始まるまで
+constexpr uint32_t LEVER_REPEAT_INTERVAL_MS = 200;  // リピート間隔
+
+// ---------------------------------------------------------------------
+// 表示更新
+// ---------------------------------------------------------------------
+constexpr uint32_t FRAME_INTERVAL_MS = 20;  // 50fps。189個の送信は約6msなので十分間に合う
 
 // ---------------------------------------------------------------------
 // シリアル
