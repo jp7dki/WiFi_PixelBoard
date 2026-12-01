@@ -5,8 +5,12 @@
 
 namespace test_pattern {
 
-// パターンを次に進める (押しボタン短押しで呼ぶ)
-void next();
+// 最初のパターンに戻す
+void reset();
+
+// パターンを次に進める。最後のパターンから先頭に戻ったときは true を返す
+// (呼び出し側がテストモードを抜ける合図に使う)。
+bool next();
 
 // 現在のパターン名 (ログ用)
 const char* currentName();

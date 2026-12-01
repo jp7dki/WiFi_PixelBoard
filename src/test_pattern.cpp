@@ -57,9 +57,15 @@ Rgb hueToRgb(uint8_t hue) {
 
 }  // namespace
 
-void next() {
-    current = static_cast<Pattern>((static_cast<uint8_t>(current) + 1) %
-                                   static_cast<uint8_t>(Pattern::Count));
+void reset() {
+    current = static_cast<Pattern>(0);
+}
+
+bool next() {
+    const uint8_t n = static_cast<uint8_t>(current) + 1;
+    const bool wrapped = n >= static_cast<uint8_t>(Pattern::Count);
+    current = static_cast<Pattern>(wrapped ? 0 : n);
+    return wrapped;
 }
 
 const char* currentName() {

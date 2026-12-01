@@ -76,6 +76,16 @@ constexpr uint32_t LEVER_REPEAT_INTERVAL_MS = 200;  // リピート間隔
 constexpr uint32_t FRAME_INTERVAL_MS = 20;  // 50fps。189個の送信は約6msなので十分間に合う
 
 // ---------------------------------------------------------------------
+// 文字表示
+// ---------------------------------------------------------------------
+constexpr uint16_t TEXT_MAX_BYTES         = 256;  // 表示文字列の最大長 (UTF-8 バイト数)
+constexpr uint32_t SCROLL_STEP_MS_DEFAULT = 50;   // 1 ピクセル/50ms = 20 ピクセル/秒
+// 文字色 (R, G, B)。真っ白より少し暖色の方が目に優しく、電流も少ない
+constexpr uint8_t TEXT_COLOR_DEFAULT_R = 255;
+constexpr uint8_t TEXT_COLOR_DEFAULT_G = 180;
+constexpr uint8_t TEXT_COLOR_DEFAULT_B = 80;
+
+// ---------------------------------------------------------------------
 // シリアル
 // ---------------------------------------------------------------------
 constexpr uint32_t SERIAL_BAUD = 115200;
