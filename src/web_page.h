@@ -30,6 +30,8 @@ button{margin-top:16px;width:100%;padding:12px;font-size:1rem;border:none;border
 button.sub{width:auto;margin-top:0;padding:10px 14px;background:var(--sub)}
 .msg{min-height:1.3em;margin-top:8px;font-size:.9rem}
 .status{font-size:.9rem;color:var(--sub);word-break:break-all}
+.choice{display:flex;gap:20px}
+.choice label{color:var(--fg);font-size:1rem;margin:4px 0}
 .note{font-size:.8rem;color:var(--sub);margin-top:6px}
 </style>
 </head>
@@ -39,12 +41,24 @@ button.sub{width:auto;margin-top:0;padding:10px 14px;background:var(--sub)}
 
 <section>
 <h2>表示</h2>
+<label>普段の表示</label>
+<div class="choice">
+<label><input type="radio" name="homeMode" value="clock"> 時計</label>
+<label><input type="radio" name="homeMode" value="message"> メッセージ</label>
+</div>
+
+<label>時計の形式 (24 時間表示)</label>
+<div class="choice">
+<label><input type="radio" name="clockSeconds" value="1"> 12:34:56</label>
+<label><input type="radio" name="clockSeconds" value="0"> 12:34</label>
+</div>
+
 <label for="message">表示する文字列</label>
 <input type="text" id="message" autocomplete="off">
 <div class="note">27 ドットに収まれば固定表示、収まらなければスクロールします。<br>
 現在は英数字・記号のみ対応 (日本語は今後対応)。</div>
 
-<label>文字の色</label>
+<label>文字の色 (時計・メッセージ共通)</label>
 <div class="row"><input type="color" id="color"><span id="colorText"></span></div>
 
 <label for="brightness">明るさ: <span id="brightnessText"></span></label>
@@ -76,6 +90,8 @@ button.sub{width:auto;margin-top:0;padding:10px 14px;background:var(--sub)}
 <section>
 <h2>状態</h2>
 <div class="status" id="status">-</div>
+<div class="note">時刻は Wi-Fi 接続中にインターネット (NTP) から自動で合わせ、<br>
+電源が切れている間は RTC が保持します。</div>
 </section>
 </main>
 
@@ -85,6 +101,12 @@ const $ = id => document.getElementById(id);
 // スクロール速度は「1 ドット進む間隔 [ms]」で保存し、画面では「ドット/秒」で見せる
 const msToSpeed = ms => Math.round(1000 / ms);
 const speedToMs = s => Math.round(1000 / s);
+
+function radio(name, value) {
+  const el = document.querySelector(`input[name=${name}][value="${value}"]`);
+  if (el) el.checked = true;
+}
+const radioValue = name => document.querySelector(`input[name=${name}]:checked`).value;
 
 function showSpeed() { $('speedText').textContent = $('speed').value + ' ドット/秒'; }
 function showBrightness() { $('brightnessText').textContent = $('brightness').value + ' / ' + $('brightness').max; }
@@ -103,6 +125,8 @@ async function load() {
   $('speed').value = msToSpeed(s.scrollStepMs);
   if (!$('ssid').value) $('ssid').value = s.ssid;
   $('status').textContent = s.status;
+  radio('homeMode', s.homeMode);
+  radio('clockSeconds', s.clockSeconds ? '1' : '0');
   showSpeed(); showBrightness(); showColor();
 }
 
@@ -124,6 +148,8 @@ $('saveDisplay').onclick = () => post('/api/display', {
   color: $('color').value,
   brightness: $('brightness').value,
   scrollStepMs: speedToMs($('speed').value),
+  homeMode: radioValue('homeMode'),
+  clockSeconds: radioValue('clockSeconds'),
 }, $('displayMsg'), '保存しました');
 
 $('saveWifi').onclick = async () => {

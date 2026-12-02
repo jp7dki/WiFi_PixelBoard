@@ -11,12 +11,20 @@ namespace settings {
 constexpr uint8_t SSID_MAX_LEN     = 32;  // Wi-Fi 規格上の上限
 constexpr uint8_t PASSWORD_MAX_LEN = 64;
 
+// 普段表示するもの (押しボタンで最後に選んだ方を覚えておく)
+enum class HomeMode : uint8_t {
+    Clock   = 0,
+    Message = 1,
+};
+
 struct Values {
     // 表示
     char         message[config::TEXT_MAX_BYTES + 1];
     display::Rgb color;
     uint8_t      brightnessLevel;  // BRIGHTNESS_TABLE の添字
     uint16_t     scrollStepMs;
+    HomeMode     homeMode;
+    bool         clockShowSeconds;  // true: 12:34:56 / false: 12:34
     // Wi-Fi (SSID が空なら未設定 = AP モードで起動)
     char ssid[SSID_MAX_LEN + 1];
     char password[PASSWORD_MAX_LEN + 1];

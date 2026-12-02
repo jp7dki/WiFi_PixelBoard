@@ -1,8 +1,9 @@
 // WiFi PixelBoard ファームウェア
-// Step 4a: 設定の保存 + Wi-Fi (AP / STA) + Web 設定ページ
+// Step 4b: 時計 (NTP + RTC) + 設定の保存 + Wi-Fi (AP / STA) + Web 設定ページ
 //
 // 操作:
-//   押しボタン短押し … 次のモード  メッセージ → 接続情報 → テストパターン 1〜7 → メッセージ …
+//   押しボタン短押し … 次のモード
+//       時計 → メッセージ → 接続情報 → テストパターン 1〜7 → 時計 …
 //   押しボタン長押し (3 秒) … Wi-Fi 設定を消して再起動 (AP モードで起動し直す)
 //   レバー CW  小/大  … 輝度を 少し/大きく 上げる
 //   レバー CCW 小/大  … 輝度を 少し/大きく 下げる
@@ -10,11 +11,13 @@
 #include <Arduino.h>
 
 #include "config.h"
+#include "clock_face.h"
 #include "display.h"
 #include "input.h"
 #include "scroller.h"
 #include "settings.h"
 #include "test_pattern.h"
+#include "time_keeper.h"
 #include "web_server.h"
 #include "wifi_manager.h"
 
@@ -25,8 +28,10 @@ constexpr uint32_t LOG_INTERVAL_MS     = 5000;
 constexpr uint32_t PUBLISH_INTERVAL_MS = 2000;  // Web 側の状態表示を更新する間隔
 constexpr uint32_t RESTART_DELAY_MS    = 2000;  // Web の応答を返し切ってから再起動するための猶予
 constexpr size_t   INFO_TEXT_MAX       = 128;
+constexpr size_t   STATUS_TEXT_MAX     = 192;
 
 enum class Mode : uint8_t {
+    Clock,        // 時計
     Message,      // 設定されたメッセージ
     Info,         // Wi-Fi の接続情報 (IP アドレス / AP の名前など)
     TestPattern,  // Step 2 のテストパターン
@@ -35,7 +40,7 @@ enum class Mode : uint8_t {
 settings::Values cfg;
 Mode     mode            = Mode::Message;
 uint32_t infoReturnAtMs  = 0;      // 0 = 自動で戻らない
-bool     saveDisplayDue  = false;  // レバー操作後の遅延保存待ち
+bool     saveDisplayDue  = false;  // レバー・ボタン操作後の遅延保存待ち
 uint32_t saveDisplayAtMs = 0;
 bool     restartDue      = false;
 uint32_t restartAtMs     = 0;
@@ -46,6 +51,7 @@ char     infoText[INFO_TEXT_MAX] = "";
 
 const char* modeName() {
     switch (mode) {
+        case Mode::Clock:   return "CLOCK";
         case Mode::Message: return "MESSAGE";
         case Mode::Info:    return "INFO";
         default:            return test_pattern::currentName();
@@ -63,6 +69,8 @@ void enterMode(Mode m, uint32_t now) {
     mode           = m;
     infoReturnAtMs = 0;
     switch (mode) {
+        case Mode::Clock:
+            break;  // 毎フレーム現在時刻から描くので準備は不要
         case Mode::Message:
             scroller::setText(cfg.message, now);
             break;
@@ -75,6 +83,17 @@ void enterMode(Mode m, uint32_t now) {
             break;
     }
     Serial.printf("[ui] mode -> %s\n", modeName());
+}
+
+// 普段の表示 (時計 or メッセージ) に戻る
+void enterHome(uint32_t now) {
+    enterMode(cfg.homeMode == settings::HomeMode::Clock ? Mode::Clock : Mode::Message, now);
+}
+
+// 設定を少し後でまとめて保存する (連続操作でフラッシュに何度も書かないため)
+void scheduleSave(uint32_t now) {
+    saveDisplayDue  = true;
+    saveDisplayAtMs = now + config::SETTINGS_SAVE_DELAY_MS;
 }
 
 // 案内 (接続情報) を表示する。autoReturn なら一定時間後にメッセージへ戻る
@@ -96,6 +115,12 @@ void showNotice(const char* text, uint32_t now) {
 
 void nextMode(uint32_t now) {
     switch (mode) {
+        case Mode::Clock:
+            // 時計とメッセージは、最後に選んだ方を「普段の表示」として覚えておく
+            cfg.homeMode = settings::HomeMode::Message;
+            scheduleSave(now);
+            enterMode(Mode::Message, now);
+            break;
         case Mode::Message:
             enterMode(Mode::Info, now);
             break;
@@ -103,9 +128,11 @@ void nextMode(uint32_t now) {
             enterMode(Mode::TestPattern, now);
             break;
         case Mode::TestPattern:
-            // テストパターンを全部見終わったらメッセージに戻る
+            // テストパターンを全部見終わったら時計に戻る
             if (test_pattern::next()) {
-                enterMode(Mode::Message, now);
+                cfg.homeMode = settings::HomeMode::Clock;
+                scheduleSave(now);
+                enterMode(Mode::Clock, now);
             } else {
                 Serial.printf("[ui] mode -> %s\n", modeName());
             }
@@ -130,8 +157,7 @@ void changeBrightness(int8_t delta, uint32_t now) {
     cfg.brightnessLevel = static_cast<uint8_t>(level);
     applyDisplaySettings();
     // レバーは連続で操作されるので、操作が落ち着いてからまとめて保存する
-    saveDisplayDue  = true;
-    saveDisplayAtMs = now + config::SETTINGS_SAVE_DELAY_MS;
+    scheduleSave(now);
     Serial.printf("[ui] brightness level %u/%u (value %u)\n", cfg.brightnessLevel + 1,
                   config::BRIGHTNESS_LEVEL_COUNT, display::brightness());
 }
@@ -168,19 +194,18 @@ void handleInput(input::Event ev, uint32_t now) {
 void handleWebRequests(uint32_t now) {
     settings::Values fromWeb;
     if (web_server::takeDisplayUpdate(fromWeb)) {
-        const bool messageChanged = strcmp(cfg.message, fromWeb.message) != 0;
         strncpy(cfg.message, fromWeb.message, sizeof(cfg.message) - 1);
-        cfg.color           = fromWeb.color;
-        cfg.brightnessLevel = fromWeb.brightnessLevel;
-        cfg.scrollStepMs    = fromWeb.scrollStepMs;
+        cfg.color            = fromWeb.color;
+        cfg.brightnessLevel  = fromWeb.brightnessLevel;
+        cfg.scrollStepMs     = fromWeb.scrollStepMs;
+        cfg.homeMode         = fromWeb.homeMode;
+        cfg.clockShowSeconds = fromWeb.clockShowSeconds;
         applyDisplaySettings();
         settings::saveDisplay(cfg);
         saveDisplayDue = false;  // いま保存したので遅延保存は不要
         Serial.printf("[web] display updated: \"%s\"\n", cfg.message);
-        // 新しいメッセージをすぐ見せる
-        if (messageChanged || mode != Mode::Message) {
-            enterMode(Mode::Message, now);
-        }
+        // 変更結果をすぐ見せる
+        enterHome(now);
         lastPublishMs = 0;  // Web 側の表示もすぐ更新する
     }
 
@@ -195,11 +220,13 @@ void handleWebRequests(uint32_t now) {
 }
 
 void publishState(uint32_t now) {
-    char status[128];
+    char status[STATUS_TEXT_MAX];
     char info[INFO_TEXT_MAX];
+    char timeText[48];
     wifi_manager::describe(info, sizeof(info));
-    snprintf(status, sizeof(status), "Wi-Fi: %s / %s / LED %lu mA / 起動から %lu 秒",
-             wifi_manager::stateName(), info,
+    time_keeper::describe(timeText, sizeof(timeText));
+    snprintf(status, sizeof(status), "時刻: %s / Wi-Fi: %s / %s / LED %lu mA / 起動から %lu 秒",
+             timeText, wifi_manager::stateName(), info,
              static_cast<unsigned long>(display::lastEstimatedCurrentMa()),
              static_cast<unsigned long>(now / 1000));
     web_server::publish(cfg, status);
@@ -211,20 +238,22 @@ void setup() {
     // USB シリアルは PC 側が開いていなくても先へ進む (待つと単体起動できなくなる)
     Serial.begin(config::SERIAL_BAUD);
     Serial.println();
-    Serial.println("=== WiFi PixelBoard: Step 4a (settings / Wi-Fi / Web) ===");
+    Serial.println("=== WiFi PixelBoard: Step 4b (clock / NTP / RTC) ===");
 
     // 表示を最初に立ち上げる (Wi-Fi の準備中も画面が真っ暗にならないように)
     display::begin();
     settings::load(cfg);
     applyDisplaySettings();
     input::begin();
+    time_keeper::begin();  // RTC から時刻を復元 (Wi-Fi が無くてもすぐ時計を出せる)
 
     const uint32_t now = millis();
-    enterMode(Mode::Message, now);
+    enterHome(now);
 
-    Serial.printf("[cfg] message=\"%s\" brightness=%u/%u scroll=%ums ssid=\"%s\"\n",
-                  cfg.message, cfg.brightnessLevel + 1, config::BRIGHTNESS_LEVEL_COUNT,
-                  cfg.scrollStepMs, cfg.ssid);
+    Serial.printf("[cfg] home=%s seconds=%d message=\"%s\" brightness=%u/%u scroll=%ums ssid=\"%s\"\n",
+                  cfg.homeMode == settings::HomeMode::Clock ? "clock" : "message",
+                  cfg.clockShowSeconds, cfg.message, cfg.brightnessLevel + 1,
+                  config::BRIGHTNESS_LEVEL_COUNT, cfg.scrollStepMs, cfg.ssid);
 
     wifi_manager::begin(cfg.ssid, cfg.password);
     web_server::begin();
@@ -248,9 +277,10 @@ void loop() {
 
     // --- Wi-Fi ---
     if (wifi_manager::update(now)) {
-        // 状態が変わったら案内を出す。繋がったときは IP を見せてから自動でメッセージへ戻る
+        // 状態が変わったら案内を出す。繋がったときは IP を見せてから自動で普段の表示へ戻る
         switch (wifi_manager::state()) {
             case wifi_manager::State::Connected:
+                time_keeper::onWifiConnected();
                 showInfo(now, true);
                 break;
             case wifi_manager::State::ApFallback:
@@ -265,11 +295,12 @@ void loop() {
         }
         lastPublishMs = 0;
     }
+    time_keeper::update(now);
 
     // --- 時間経過による処理 (引き算で比較すると millis() が一周しても正しく動く) ---
     if (mode == Mode::Info && infoReturnAtMs != 0 &&
         static_cast<int32_t>(now - infoReturnAtMs) >= 0) {
-        enterMode(Mode::Message, now);
+        enterHome(now);
     }
     if (saveDisplayDue && static_cast<int32_t>(now - saveDisplayAtMs) >= 0) {
         saveDisplayDue = false;
@@ -287,7 +318,9 @@ void loop() {
     // --- 表示 ---
     if (now - lastFrameMs >= config::FRAME_INTERVAL_MS) {
         lastFrameMs = now;
-        if (mode == Mode::TestPattern) {
+        if (mode == Mode::Clock) {
+            clock_face::render(cfg.clockShowSeconds, cfg.color);
+        } else if (mode == Mode::TestPattern) {
             test_pattern::render(now);
         } else {
             scroller::render(now);
@@ -302,7 +335,10 @@ void loop() {
     }
     if (now - lastLogMs >= LOG_INTERVAL_MS) {
         lastLogMs = now;
-        Serial.printf("[sys] mode=%s wifi=%s brightness=%u LED est. %lu mA%s, free heap=%u\n",
+        char timeText[48];
+        time_keeper::describe(timeText, sizeof(timeText));
+        Serial.printf("[sys] %s rtcTicks=%lu mode=%s wifi=%s brightness=%u LED est. %lu mA%s, free heap=%u\n",
+                      timeText, static_cast<unsigned long>(time_keeper::rtcTickCount()),
                       modeName(), wifi_manager::stateName(), display::brightness(),
                       static_cast<unsigned long>(display::lastEstimatedCurrentMa()),
                       display::isLimiting() ? " (LIMITED)" : "", ESP.getFreeHeap());

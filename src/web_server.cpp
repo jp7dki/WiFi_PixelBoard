@@ -16,7 +16,7 @@ namespace {
 
 AsyncWebServer server(config::WEB_PORT);
 
-constexpr size_t STATUS_MAX = 128;
+constexpr size_t STATUS_MAX = 192;
 constexpr int    HTTP_OK          = 200;
 constexpr int    HTTP_BAD_REQUEST = 400;
 constexpr int    HTTP_NOT_FOUND   = 404;
@@ -76,6 +76,8 @@ void handleGetSettings(AsyncWebServerRequest* req) {
         doc["color"]        = color;
         doc["brightness"]   = published.brightnessLevel + 1;  // 画面上は 1 始まり
         doc["scrollStepMs"] = published.scrollStepMs;
+        doc["homeMode"]     = published.homeMode == settings::HomeMode::Clock ? "clock" : "message";
+        doc["clockSeconds"] = published.clockShowSeconds;
         doc["ssid"]         = published.ssid;   // パスワードは返さない
         doc["status"]       = statusText;
     }
@@ -118,6 +120,20 @@ void handlePostDisplay(AsyncWebServerRequest* req) {
     if (req->hasParam("scrollStepMs", true)) {
         v.scrollStepMs = static_cast<uint16_t>(
             req->getParam("scrollStepMs", true)->value().toInt());
+    }
+    if (req->hasParam("homeMode", true)) {
+        const String& m = req->getParam("homeMode", true)->value();
+        if (m == "clock") {
+            v.homeMode = settings::HomeMode::Clock;
+        } else if (m == "message") {
+            v.homeMode = settings::HomeMode::Message;
+        } else {
+            sendError(req, HTTP_BAD_REQUEST, "bad homeMode");
+            return;
+        }
+    }
+    if (req->hasParam("clockSeconds", true)) {
+        v.clockShowSeconds = req->getParam("clockSeconds", true)->value() == "1";
     }
     settings::sanitize(v);
 

@@ -5,6 +5,7 @@
 // =====================================================================
 
 #include <stdint.h>
+#include <time.h>
 
 namespace config {
 
@@ -106,6 +107,21 @@ constexpr uint32_t WIFI_RETRY_INTERVAL_MS    = 30000;
 // AP を立ち上げた後も、誰も AP に繋いでいなければこの間隔でルータへの接続を再挑戦する
 // (ルータの電源が後から入った場合に自動復帰するため)
 constexpr uint32_t WIFI_FALLBACK_RETRY_MS    = 300000;
+
+// ---------------------------------------------------------------------
+// 時刻
+// ---------------------------------------------------------------------
+constexpr const char* TIMEZONE = "JST-9";  // 日本標準時 (UTC+9, 夏時間なし)
+// NTP サーバ (上から優先)。NICT は日本の標準時を配信している公的機関
+constexpr const char* NTP_SERVER_1 = "ntp.nict.jp";
+constexpr const char* NTP_SERVER_2 = "time.google.com";
+constexpr const char* NTP_SERVER_3 = "pool.ntp.org";
+// NTP で最後に合わせてからこの時間を過ぎたら、RTC の方が正確とみなして RTC から合わせ直す
+constexpr uint32_t NTP_STALE_MS        = 2UL * 60 * 60 * 1000;   // 2 時間
+// RTC からシステム時計を合わせ直す間隔 (NTP が使えないとき)
+constexpr uint32_t RTC_RESYNC_INTERVAL_MS = 10UL * 60 * 1000;    // 10 分
+// この時刻より前なら「まだ時刻が分からない」とみなす (2024-01-01 00:00 UTC)
+constexpr time_t   VALID_TIME_MIN = 1704067200;
 
 // ---------------------------------------------------------------------
 // 表示モード・設定保存

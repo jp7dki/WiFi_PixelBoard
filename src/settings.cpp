@@ -13,6 +13,8 @@ constexpr const char* KEY_MESSAGE   = "message";
 constexpr const char* KEY_COLOR     = "color";     // 0xRRGGBB
 constexpr const char* KEY_BRIGHT    = "bright";
 constexpr const char* KEY_SCROLL    = "scrollMs";
+constexpr const char* KEY_HOME      = "homeMode";
+constexpr const char* KEY_CLOCK_SEC = "clockSec";
 constexpr const char* KEY_SSID      = "ssid";
 constexpr const char* KEY_PASSWORD  = "pass";
 
@@ -48,6 +50,9 @@ void load(Values& v) {
     v.color           = unpackColor(prefs.getUInt(KEY_COLOR, packColor(defaultColor)));
     v.brightnessLevel = prefs.getUChar(KEY_BRIGHT, config::BRIGHTNESS_DEFAULT_LEVEL);
     v.scrollStepMs    = prefs.getUShort(KEY_SCROLL, config::SCROLL_STEP_MS_DEFAULT);
+    v.homeMode        = static_cast<HomeMode>(
+        prefs.getUChar(KEY_HOME, static_cast<uint8_t>(HomeMode::Clock)));
+    v.clockShowSeconds = prefs.getBool(KEY_CLOCK_SEC, true);
     copyString(v.ssid, sizeof(v.ssid), prefs.getString(KEY_SSID, "").c_str());
     copyString(v.password, sizeof(v.password), prefs.getString(KEY_PASSWORD, "").c_str());
 
@@ -63,6 +68,8 @@ void saveDisplay(const Values& v) {
     prefs.putUInt(KEY_COLOR, packColor(v.color));
     prefs.putUChar(KEY_BRIGHT, v.brightnessLevel);
     prefs.putUShort(KEY_SCROLL, v.scrollStepMs);
+    prefs.putUChar(KEY_HOME, static_cast<uint8_t>(v.homeMode));
+    prefs.putBool(KEY_CLOCK_SEC, v.clockShowSeconds);
     prefs.end();
 }
 
@@ -91,6 +98,9 @@ void sanitize(Values& v) {
     }
     if (v.scrollStepMs > config::SCROLL_STEP_MS_MAX) {
         v.scrollStepMs = config::SCROLL_STEP_MS_MAX;
+    }
+    if (v.homeMode != HomeMode::Clock && v.homeMode != HomeMode::Message) {
+        v.homeMode = HomeMode::Clock;
     }
 }
 
