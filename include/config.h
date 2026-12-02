@@ -158,6 +158,14 @@ constexpr uint32_t INFO_AUTO_RETURN_MS    = 30000;
 constexpr uint32_t SETTINGS_SAVE_DELAY_MS = 5000;
 
 // ---------------------------------------------------------------------
+// ライフゲーム
+// ---------------------------------------------------------------------
+constexpr uint32_t LIFE_STEP_MS          = 200;  // 1 世代進む間隔 [ms]
+constexpr uint8_t  LIFE_INITIAL_DENSITY  = 35;   // 初期配置で生きているセルの割合 [%]
+constexpr uint16_t LIFE_MAX_GENERATIONS  = 500;  // この世代数で新しい配置からやり直す
+constexpr uint32_t LIFE_END_HOLD_MS      = 2000; // 終わったとき最後の形を見せる時間 [ms]
+
+// ---------------------------------------------------------------------
 // シリアル
 // ---------------------------------------------------------------------
 constexpr uint32_t SERIAL_BAUD = 115200;

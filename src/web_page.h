@@ -31,7 +31,7 @@ button{margin-top:16px;width:100%;padding:12px;font-size:1rem;border:none;border
 button.sub{width:auto;margin-top:0;padding:10px 14px;background:var(--sub)}
 .msg{min-height:1.3em;margin-top:8px;font-size:.9rem}
 .status{font-size:.9rem;color:var(--sub);word-break:break-all}
-.choice{display:flex;gap:20px}
+.choice{display:flex;flex-wrap:wrap;column-gap:20px}
 .choice label{color:var(--fg);font-size:1rem;margin:4px 0}
 a.link{display:inline-block;margin-top:10px;color:var(--accent);font-weight:bold}
 .note{font-size:.8rem;color:var(--sub);margin-top:6px}
@@ -47,6 +47,7 @@ a.link{display:inline-block;margin-top:10px;color:var(--accent);font-weight:bold
 <div class="choice">
 <label><input type="radio" name="homeMode" value="clock"> 時計</label>
 <label><input type="radio" name="homeMode" value="message"> メッセージ</label>
+<label><input type="radio" name="homeMode" value="life"> ライフゲーム</label>
 </div>
 
 <label>時計の形式 (24 時間表示)</label>
@@ -61,7 +62,7 @@ a.link{display:inline-block;margin-top:10px;color:var(--accent);font-weight:bold
 英数字・ひらがな・カタカナ・漢字 (JIS 第一/第二水準)・記号に対応。絵文字は「?」になります。<br>
 <span id="bytes"></span></div>
 
-<label>文字の色 (時計・メッセージ共通)</label>
+<label>文字の色 (時計・メッセージ・ライフゲーム共通)</label>
 <div class="row"><input type="color" id="color"><span id="colorText"></span></div>
 
 <label for="brightness">明るさ: <span id="brightnessText"></span></label>

@@ -99,7 +99,8 @@ void sanitize(Values& v) {
     if (v.scrollStepMs > config::SCROLL_STEP_MS_MAX) {
         v.scrollStepMs = config::SCROLL_STEP_MS_MAX;
     }
-    if (v.homeMode != HomeMode::Clock && v.homeMode != HomeMode::Message) {
+    if (v.homeMode != HomeMode::Clock && v.homeMode != HomeMode::Message &&
+        v.homeMode != HomeMode::Life) {
         v.homeMode = HomeMode::Clock;
     }
 }

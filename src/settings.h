@@ -15,6 +15,7 @@ constexpr uint8_t PASSWORD_MAX_LEN = 64;
 enum class HomeMode : uint8_t {
     Clock   = 0,
     Message = 1,
+    Life    = 2,  // ライフゲーム
 };
 
 struct Values {
