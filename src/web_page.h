@@ -1,0 +1,166 @@
+#pragma once
+// 設定ページの HTML。外部ファイル (CSS/JS の CDN 等) に頼らない 1 ファイル構成にする。
+// AP モードではスマホがインターネットに出られないため。
+
+namespace web_page {
+
+// const char[] はフラッシュ上に置かれ、RAM を消費しない
+const char INDEX_HTML[] = R"HTML(<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PixelBoard 設定</title>
+<style>
+:root{--bg:#f4f4f6;--card:#fff;--fg:#222;--sub:#666;--accent:#e07b00;--line:#ddd}
+@media (prefers-color-scheme:dark){:root{--bg:#15161a;--card:#22242a;--fg:#eee;--sub:#aaa;--line:#3a3c44}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem;margin:4px 0 12px}
+section{background:var(--card);border-radius:12px;padding:16px;margin-bottom:16px;box-shadow:0 1px 3px #0002}
+h2{font-size:1.05rem;margin:0 0 12px}
+label{display:block;font-size:.9rem;color:var(--sub);margin:12px 0 4px}
+input[type=text],input[type=password]{width:100%;padding:10px;font-size:1rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+input[type=range]{width:100%}
+input[type=color]{width:64px;height:40px;border:none;background:none;padding:0}
+.row{display:flex;gap:8px;align-items:center}
+.row input[type=text]{flex:1}
+button{margin-top:16px;width:100%;padding:12px;font-size:1rem;border:none;border-radius:8px;background:var(--accent);color:#fff;font-weight:bold}
+button.sub{width:auto;margin-top:0;padding:10px 14px;background:var(--sub)}
+.msg{min-height:1.3em;margin-top:8px;font-size:.9rem}
+.status{font-size:.9rem;color:var(--sub);word-break:break-all}
+.note{font-size:.8rem;color:var(--sub);margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+<h1>PixelBoard 設定</h1>
+
+<section>
+<h2>表示</h2>
+<label for="message">表示する文字列</label>
+<input type="text" id="message" autocomplete="off">
+<div class="note">27 ドットに収まれば固定表示、収まらなければスクロールします。<br>
+現在は英数字・記号のみ対応 (日本語は今後対応)。</div>
+
+<label>文字の色</label>
+<div class="row"><input type="color" id="color"><span id="colorText"></span></div>
+
+<label for="brightness">明るさ: <span id="brightnessText"></span></label>
+<input type="range" id="brightness" min="1" max="16" step="1">
+
+<label for="speed">スクロールの速さ: <span id="speedText"></span></label>
+<input type="range" id="speed" min="4" max="66" step="1">
+
+<button id="saveDisplay">表示を保存</button>
+<div class="msg" id="displayMsg"></div>
+</section>
+
+<section>
+<h2>Wi-Fi 接続先</h2>
+<label for="ssid">ネットワーク名 (SSID)</label>
+<div class="row">
+<input type="text" id="ssid" list="ssidList" autocomplete="off">
+<button class="sub" id="scan" type="button">検索</button>
+</div>
+<datalist id="ssidList"></datalist>
+<label for="password">パスワード</label>
+<input type="password" id="password" autocomplete="off">
+<button id="saveWifi">保存して再起動</button>
+<div class="msg" id="wifiMsg"></div>
+<div class="note">再起動後、表示板に IP アドレスが流れます。<br>
+同じ Wi-Fi のスマホ・PC から http://pixelboard.local/ でも開けます。</div>
+</section>
+
+<section>
+<h2>状態</h2>
+<div class="status" id="status">-</div>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// スクロール速度は「1 ドット進む間隔 [ms]」で保存し、画面では「ドット/秒」で見せる
+const msToSpeed = ms => Math.round(1000 / ms);
+const speedToMs = s => Math.round(1000 / s);
+
+function showSpeed() { $('speedText').textContent = $('speed').value + ' ドット/秒'; }
+function showBrightness() { $('brightnessText').textContent = $('brightness').value + ' / ' + $('brightness').max; }
+function showColor() { $('colorText').textContent = $('color').value.toUpperCase(); }
+
+async function load() {
+  const r = await fetch('/api/settings');
+  const s = await r.json();
+  $('message').value = s.message;
+  $('message').maxLength = s.messageMaxBytes;
+  $('color').value = s.color.toLowerCase();
+  $('brightness').max = s.brightnessMax;
+  $('brightness').value = s.brightness;
+  $('speed').min = msToSpeed(s.scrollStepMsMax);
+  $('speed').max = msToSpeed(s.scrollStepMsMin);
+  $('speed').value = msToSpeed(s.scrollStepMs);
+  if (!$('ssid').value) $('ssid').value = s.ssid;
+  $('status').textContent = s.status;
+  showSpeed(); showBrightness(); showColor();
+}
+
+async function post(url, data, msgEl, okText) {
+  msgEl.textContent = '送信中…';
+  try {
+    const r = await fetch(url, { method: 'POST', body: new URLSearchParams(data) });
+    const j = await r.json();
+    msgEl.textContent = j.ok ? okText : 'エラー: ' + j.error;
+    return j.ok;
+  } catch (e) {
+    msgEl.textContent = '通信エラー: ' + e;
+    return false;
+  }
+}
+
+$('saveDisplay').onclick = () => post('/api/display', {
+  message: $('message').value,
+  color: $('color').value,
+  brightness: $('brightness').value,
+  scrollStepMs: speedToMs($('speed').value),
+}, $('displayMsg'), '保存しました');
+
+$('saveWifi').onclick = async () => {
+  if (!$('ssid').value) { $('wifiMsg').textContent = 'SSID を入力してください'; return; }
+  const ok = await post('/api/wifi', { ssid: $('ssid').value, password: $('password').value },
+                        $('wifiMsg'), '保存しました。再起動します…');
+  if (ok) $('saveWifi').disabled = true;
+};
+
+// 検索は数秒かかるので、完了するまで 1 秒おきに問い合わせる
+$('scan').onclick = async () => {
+  $('scan').disabled = true;
+  $('wifiMsg').textContent = '検索中…';
+  for (let i = 0; i < 15; i++) {
+    const j = await (await fetch('/api/scan')).json();
+    if (!j.scanning) {
+      const names = [...new Set(j.networks.map(n => n.ssid).filter(s => s))];
+      $('ssidList').innerHTML = '';
+      names.forEach(n => { const o = document.createElement('option'); o.value = n; $('ssidList').appendChild(o); });
+      $('wifiMsg').textContent = names.length + ' 件見つかりました (SSID 欄をタップして選択)';
+      break;
+    }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  $('scan').disabled = false;
+};
+
+$('speed').oninput = showSpeed;
+$('brightness').oninput = showBrightness;
+$('color').oninput = showColor;
+load();
+setInterval(async () => {
+  try { const s = await (await fetch('/api/settings')).json(); $('status').textContent = s.status; } catch (e) {}
+}, 5000);
+</script>
+</body>
+</html>
+)HTML";
+
+}  // namespace web_page

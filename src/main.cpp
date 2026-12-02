@@ -1,9 +1,9 @@
 // WiFi PixelBoard ファームウェア
-// Step 3: 文字列表示 (固定 / スクロール) + テストパターン + レバーで輝度調整
+// Step 4a: 設定の保存 + Wi-Fi (AP / STA) + Web 設定ページ
 //
 // 操作:
-//   押しボタン短押し … 次のモード
-//       固定文字列 → スクロール文字列 → テストパターン 1〜7 → 固定文字列 …
+//   押しボタン短押し … 次のモード  メッセージ → 接続情報 → テストパターン 1〜7 → メッセージ …
+//   押しボタン長押し (3 秒) … Wi-Fi 設定を消して再起動 (AP モードで起動し直す)
 //   レバー CW  小/大  … 輝度を 少し/大きく 上げる
 //   レバー CCW 小/大  … 輝度を 少し/大きく 下げる
 
@@ -13,49 +13,62 @@
 #include "display.h"
 #include "input.h"
 #include "scroller.h"
+#include "settings.h"
 #include "test_pattern.h"
+#include "web_server.h"
+#include "wifi_manager.h"
 
 namespace {
 
-// すべて delay() を使わず millis() で判定する
-// (今後 Wi-Fi や Web サーバを追加しても表示処理を止めないため)
-constexpr uint32_t LOG_INTERVAL_MS = 2000;
-
-// 画面 (27 列) に収まる短い文字列 → 中央に固定表示される
-constexpr const char* STATIC_TEXT = "Hello";
-// 収まらない長い文字列 → スクロールする。全 ASCII 文字の字形確認も兼ねる。
-constexpr const char* SCROLL_TEXT =
-    "Hello, World!  0123456789  ABCDEFGHIJKLMNOPQRSTUVWXYZ  "
-    "abcdefghijklmnopqrstuvwxyz  !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+// すべて delay() を使わず millis() で判定する (Wi-Fi 処理中も表示を止めないため)
+constexpr uint32_t LOG_INTERVAL_MS     = 5000;
+constexpr uint32_t PUBLISH_INTERVAL_MS = 2000;  // Web 側の状態表示を更新する間隔
+constexpr uint32_t RESTART_DELAY_MS    = 2000;  // Web の応答を返し切ってから再起動するための猶予
+constexpr size_t   INFO_TEXT_MAX       = 128;
 
 enum class Mode : uint8_t {
-    StaticText,
-    ScrollText,
-    TestPattern,
+    Message,      // 設定されたメッセージ
+    Info,         // Wi-Fi の接続情報 (IP アドレス / AP の名前など)
+    TestPattern,  // Step 2 のテストパターン
 };
 
-Mode     mode            = Mode::StaticText;
-uint8_t  brightnessLevel = config::BRIGHTNESS_DEFAULT_LEVEL;
+settings::Values cfg;
+Mode     mode            = Mode::Message;
+uint32_t infoReturnAtMs  = 0;      // 0 = 自動で戻らない
+bool     saveDisplayDue  = false;  // レバー操作後の遅延保存待ち
+uint32_t saveDisplayAtMs = 0;
+bool     restartDue      = false;
+uint32_t restartAtMs     = 0;
 uint32_t lastFrameMs     = 0;
 uint32_t lastLogMs       = 0;
+uint32_t lastPublishMs   = 0;
+char     infoText[INFO_TEXT_MAX] = "";
 
 const char* modeName() {
     switch (mode) {
-        case Mode::StaticText: return "STATIC_TEXT";
-        case Mode::ScrollText: return "SCROLL_TEXT";
-        default:               return test_pattern::currentName();
+        case Mode::Message: return "MESSAGE";
+        case Mode::Info:    return "INFO";
+        default:            return test_pattern::currentName();
     }
 }
 
-// モードに入るときの準備 (文字列の設定・スクロール位置の初期化)
+// 表示に関する設定値をモジュールへ反映する
+void applyDisplaySettings() {
+    display::setBrightness(config::BRIGHTNESS_TABLE[cfg.brightnessLevel]);
+    scroller::setColor(cfg.color);
+    scroller::setStepMs(cfg.scrollStepMs);
+}
+
 void enterMode(Mode m, uint32_t now) {
-    mode = m;
+    mode           = m;
+    infoReturnAtMs = 0;
     switch (mode) {
-        case Mode::StaticText:
-            scroller::setText(STATIC_TEXT, now);
+        case Mode::Message:
+            scroller::setText(cfg.message, now);
             break;
-        case Mode::ScrollText:
-            scroller::setText(SCROLL_TEXT, now);
+        case Mode::Info:
+            wifi_manager::describe(infoText, sizeof(infoText));
+            scroller::setText(infoText, now);
             break;
         case Mode::TestPattern:
             test_pattern::reset();
@@ -64,18 +77,35 @@ void enterMode(Mode m, uint32_t now) {
     Serial.printf("[ui] mode -> %s\n", modeName());
 }
 
+// 案内 (接続情報) を表示する。autoReturn なら一定時間後にメッセージへ戻る
+void showInfo(uint32_t now, bool autoReturn) {
+    enterMode(Mode::Info, now);
+    if (autoReturn) {
+        // 0 は「戻らない」の意味に使っているので避ける
+        infoReturnAtMs = (now + config::INFO_AUTO_RETURN_MS) | 1;
+    }
+}
+
+// 一時的な通知 (再起動前のメッセージ等)。接続情報モードの表示枠を借りる
+void showNotice(const char* text, uint32_t now) {
+    mode           = Mode::Info;
+    infoReturnAtMs = 0;
+    strncpy(infoText, text, sizeof(infoText) - 1);
+    scroller::setText(infoText, now);
+}
+
 void nextMode(uint32_t now) {
     switch (mode) {
-        case Mode::StaticText:
-            enterMode(Mode::ScrollText, now);
+        case Mode::Message:
+            enterMode(Mode::Info, now);
             break;
-        case Mode::ScrollText:
+        case Mode::Info:
             enterMode(Mode::TestPattern, now);
             break;
         case Mode::TestPattern:
-            // テストパターンを全部見終わったら文字表示に戻る
+            // テストパターンを全部見終わったらメッセージに戻る
             if (test_pattern::next()) {
-                enterMode(Mode::StaticText, now);
+                enterMode(Mode::Message, now);
             } else {
                 Serial.printf("[ui] mode -> %s\n", modeName());
             }
@@ -83,22 +113,26 @@ void nextMode(uint32_t now) {
     }
 }
 
-void applyBrightness() {
-    display::setBrightness(config::BRIGHTNESS_TABLE[brightnessLevel]);
+void scheduleRestart(uint32_t now) {
+    restartDue  = true;
+    restartAtMs = now + RESTART_DELAY_MS;
 }
 
 // 段階を delta だけ動かす。範囲外にならないよう端で止める。
-void changeBrightness(int8_t delta) {
-    int16_t level = static_cast<int16_t>(brightnessLevel) + delta;
+void changeBrightness(int8_t delta, uint32_t now) {
+    int16_t level = static_cast<int16_t>(cfg.brightnessLevel) + delta;
     if (level < 0) {
         level = 0;
     }
     if (level >= config::BRIGHTNESS_LEVEL_COUNT) {
         level = config::BRIGHTNESS_LEVEL_COUNT - 1;
     }
-    brightnessLevel = static_cast<uint8_t>(level);
-    applyBrightness();
-    Serial.printf("[ui] brightness level %u/%u (value %u)\n", brightnessLevel + 1,
+    cfg.brightnessLevel = static_cast<uint8_t>(level);
+    applyDisplaySettings();
+    // レバーは連続で操作されるので、操作が落ち着いてからまとめて保存する
+    saveDisplayDue  = true;
+    saveDisplayAtMs = now + config::SETTINGS_SAVE_DELAY_MS;
+    Serial.printf("[ui] brightness level %u/%u (value %u)\n", cfg.brightnessLevel + 1,
                   config::BRIGHTNESS_LEVEL_COUNT, display::brightness());
 }
 
@@ -107,30 +141,68 @@ void handleInput(input::Event ev, uint32_t now) {
         case input::Event::ButtonShort:
             nextMode(now);
             break;
+        case input::Event::ButtonLong:
+            Serial.println("[ui] long press: clear Wi-Fi settings and restart");
+            settings::clearWifi();
+            showNotice("Wi-Fi RESET", now);
+            scheduleRestart(now);
+            break;
         case input::Event::LeverCwSmall:
-            changeBrightness(+config::BRIGHTNESS_STEP_SMALL);
+            changeBrightness(+config::BRIGHTNESS_STEP_SMALL, now);
             break;
         case input::Event::LeverCwLarge:
-            changeBrightness(+config::BRIGHTNESS_STEP_LARGE);
+            changeBrightness(+config::BRIGHTNESS_STEP_LARGE, now);
             break;
         case input::Event::LeverCcwSmall:
-            changeBrightness(-config::BRIGHTNESS_STEP_SMALL);
+            changeBrightness(-config::BRIGHTNESS_STEP_SMALL, now);
             break;
         case input::Event::LeverCcwLarge:
-            changeBrightness(-config::BRIGHTNESS_STEP_LARGE);
+            changeBrightness(-config::BRIGHTNESS_STEP_LARGE, now);
             break;
         default:
             break;
     }
 }
 
-void renderFrame(uint32_t now) {
-    if (mode == Mode::TestPattern) {
-        test_pattern::render(now);
-    } else {
-        scroller::render(now);
+// Web 設定ページからの変更を取り込む
+void handleWebRequests(uint32_t now) {
+    settings::Values fromWeb;
+    if (web_server::takeDisplayUpdate(fromWeb)) {
+        const bool messageChanged = strcmp(cfg.message, fromWeb.message) != 0;
+        strncpy(cfg.message, fromWeb.message, sizeof(cfg.message) - 1);
+        cfg.color           = fromWeb.color;
+        cfg.brightnessLevel = fromWeb.brightnessLevel;
+        cfg.scrollStepMs    = fromWeb.scrollStepMs;
+        applyDisplaySettings();
+        settings::saveDisplay(cfg);
+        saveDisplayDue = false;  // いま保存したので遅延保存は不要
+        Serial.printf("[web] display updated: \"%s\"\n", cfg.message);
+        // 新しいメッセージをすぐ見せる
+        if (messageChanged || mode != Mode::Message) {
+            enterMode(Mode::Message, now);
+        }
+        lastPublishMs = 0;  // Web 側の表示もすぐ更新する
     }
-    display::show();
+
+    char ssid[settings::SSID_MAX_LEN + 1];
+    char password[settings::PASSWORD_MAX_LEN + 1];
+    if (web_server::takeWifiUpdate(ssid, sizeof(ssid), password, sizeof(password))) {
+        Serial.printf("[web] Wi-Fi settings saved: SSID=%s, restarting\n", ssid);
+        settings::saveWifi(ssid, password);
+        showNotice("Saved. Restarting...", now);
+        scheduleRestart(now);
+    }
+}
+
+void publishState(uint32_t now) {
+    char status[128];
+    char info[INFO_TEXT_MAX];
+    wifi_manager::describe(info, sizeof(info));
+    snprintf(status, sizeof(status), "Wi-Fi: %s / %s / LED %lu mA / 起動から %lu 秒",
+             wifi_manager::stateName(), info,
+             static_cast<unsigned long>(display::lastEstimatedCurrentMa()),
+             static_cast<unsigned long>(now / 1000));
+    web_server::publish(cfg, status);
 }
 
 }  // namespace
@@ -138,37 +210,100 @@ void renderFrame(uint32_t now) {
 void setup() {
     // USB シリアルは PC 側が開いていなくても先へ進む (待つと単体起動できなくなる)
     Serial.begin(config::SERIAL_BAUD);
-
     Serial.println();
-    Serial.println("=== WiFi PixelBoard: Step 3 (text / scroll) ===");
-    Serial.printf("LED: %u x %u = %u pcs, LED current budget %lu mA\n",
-                  config::MATRIX_WIDTH, config::MATRIX_HEIGHT, config::LED_COUNT,
-                  static_cast<unsigned long>(config::LED_CURRENT_BUDGET_MA));
+    Serial.println("=== WiFi PixelBoard: Step 4a (settings / Wi-Fi / Web) ===");
 
-    display::begin();  // 起動時は全消灯 (前回の表示が残っていても消す)
-    applyBrightness();
+    // 表示を最初に立ち上げる (Wi-Fi の準備中も画面が真っ暗にならないように)
+    display::begin();
+    settings::load(cfg);
+    applyDisplaySettings();
     input::begin();
-    enterMode(Mode::StaticText, millis());
+
+    const uint32_t now = millis();
+    enterMode(Mode::Message, now);
+
+    Serial.printf("[cfg] message=\"%s\" brightness=%u/%u scroll=%ums ssid=\"%s\"\n",
+                  cfg.message, cfg.brightnessLevel + 1, config::BRIGHTNESS_LEVEL_COUNT,
+                  cfg.scrollStepMs, cfg.ssid);
+
+    wifi_manager::begin(cfg.ssid, cfg.password);
+    web_server::begin();
+    publishState(now);
+
+    // 未設定なら最初から設定方法 (AP の名前など) を出し続ける
+    if (wifi_manager::isApActive()) {
+        showInfo(now, false);
+    }
 }
 
 void loop() {
     const uint32_t now = millis();
 
+    // --- 入力 ---
     const input::Event ev = input::update();
     if (ev != input::Event::None) {
         handleInput(ev, now);
     }
+    handleWebRequests(now);
 
-    // 引き算で比較すると millis() が約49日で一周しても正しく動く
-    if (now - lastFrameMs >= config::FRAME_INTERVAL_MS) {
-        lastFrameMs = now;
-        renderFrame(now);
+    // --- Wi-Fi ---
+    if (wifi_manager::update(now)) {
+        // 状態が変わったら案内を出す。繋がったときは IP を見せてから自動でメッセージへ戻る
+        switch (wifi_manager::state()) {
+            case wifi_manager::State::Connected:
+                showInfo(now, true);
+                break;
+            case wifi_manager::State::ApFallback:
+                showInfo(now, false);
+                break;
+            default:
+                // それ以外は、接続情報を表示中なら内容だけ更新する
+                if (mode == Mode::Info && !restartDue) {
+                    showInfo(now, infoReturnAtMs != 0);
+                }
+                break;
+        }
+        lastPublishMs = 0;
     }
 
+    // --- 時間経過による処理 (引き算で比較すると millis() が一周しても正しく動く) ---
+    if (mode == Mode::Info && infoReturnAtMs != 0 &&
+        static_cast<int32_t>(now - infoReturnAtMs) >= 0) {
+        enterMode(Mode::Message, now);
+    }
+    if (saveDisplayDue && static_cast<int32_t>(now - saveDisplayAtMs) >= 0) {
+        saveDisplayDue = false;
+        settings::saveDisplay(cfg);
+        Serial.println("[cfg] saved");
+        lastPublishMs = 0;
+    }
+    if (restartDue && static_cast<int32_t>(now - restartAtMs) >= 0) {
+        if (saveDisplayDue) {
+            settings::saveDisplay(cfg);
+        }
+        ESP.restart();
+    }
+
+    // --- 表示 ---
+    if (now - lastFrameMs >= config::FRAME_INTERVAL_MS) {
+        lastFrameMs = now;
+        if (mode == Mode::TestPattern) {
+            test_pattern::render(now);
+        } else {
+            scroller::render(now);
+        }
+        display::show();
+    }
+
+    // --- 状態の共有・ログ ---
+    if (lastPublishMs == 0 || now - lastPublishMs >= PUBLISH_INTERVAL_MS) {
+        lastPublishMs = now | 1;  // 0 は「すぐ更新」の意味に使っているので避ける
+        publishState(now);
+    }
     if (now - lastLogMs >= LOG_INTERVAL_MS) {
         lastLogMs = now;
-        Serial.printf("[sys] mode=%s brightness=%u LED est. %lu mA%s, free heap=%u\n",
-                      modeName(), display::brightness(),
+        Serial.printf("[sys] mode=%s wifi=%s brightness=%u LED est. %lu mA%s, free heap=%u\n",
+                      modeName(), wifi_manager::stateName(), display::brightness(),
                       static_cast<unsigned long>(display::lastEstimatedCurrentMa()),
                       display::isLimiting() ? " (LIMITED)" : "", ESP.getFreeHeap());
     }

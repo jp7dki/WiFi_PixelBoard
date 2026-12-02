@@ -69,6 +69,7 @@ constexpr uint32_t INPUT_SAMPLE_INTERVAL_MS = 5;    // 読み取り周期
 constexpr uint32_t INPUT_DEBOUNCE_MS        = 30;   // この時間変化が無ければ確定(チャタリング除去)
 constexpr uint32_t LEVER_REPEAT_DELAY_MS    = 500;  // 倒し続けたときにリピートが始まるまで
 constexpr uint32_t LEVER_REPEAT_INTERVAL_MS = 200;  // リピート間隔
+constexpr uint32_t BUTTON_LONG_PRESS_MS     = 3000; // 押しボタン長押し (Wi-Fi 設定リセット)
 
 // ---------------------------------------------------------------------
 // 表示更新
@@ -80,10 +81,40 @@ constexpr uint32_t FRAME_INTERVAL_MS = 20;  // 50fps。189個の送信は約6ms�
 // ---------------------------------------------------------------------
 constexpr uint16_t TEXT_MAX_BYTES         = 256;  // 表示文字列の最大長 (UTF-8 バイト数)
 constexpr uint32_t SCROLL_STEP_MS_DEFAULT = 50;   // 1 ピクセル/50ms = 20 ピクセル/秒
+constexpr uint32_t SCROLL_STEP_MS_MIN     = 15;   // 最速 (約 67 ピクセル/秒)
+constexpr uint32_t SCROLL_STEP_MS_MAX     = 250;  // 最遅 (4 ピクセル/秒)
+constexpr const char* DEFAULT_MESSAGE     = "WiFi PixelBoard";
 // 文字色 (R, G, B)。真っ白より少し暖色の方が目に優しく、電流も少ない
 constexpr uint8_t TEXT_COLOR_DEFAULT_R = 255;
 constexpr uint8_t TEXT_COLOR_DEFAULT_G = 180;
 constexpr uint8_t TEXT_COLOR_DEFAULT_B = 80;
+
+// ---------------------------------------------------------------------
+// Wi-Fi / Web
+// ---------------------------------------------------------------------
+constexpr const char* HOSTNAME       = "pixelboard";   // http://pixelboard.local/ でアクセス可
+constexpr const char* AP_SSID_PREFIX = "PixelBoard-";  // 後ろに MAC アドレス下位 4 桁を付ける
+// AP モードのパスワード (8 文字以上必須)。近所の人に勝手に設定されないよう鍵をかける
+constexpr const char* AP_PASSWORD    = "pixelboard";
+constexpr uint16_t WEB_PORT = 80;
+constexpr uint16_t DNS_PORT = 53;  // AP モードで全ドメインを自分に向ける (設定画面が自動で開く)
+
+// 起動後この時間内に Wi-Fi に繋がらなければ、設定を直せるよう AP も立ち上げる
+constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS   = 30000;
+// 接続が切れている間、再接続を試みる間隔
+constexpr uint32_t WIFI_RETRY_INTERVAL_MS    = 30000;
+// AP を立ち上げた後も、誰も AP に繋いでいなければこの間隔でルータへの接続を再挑戦する
+// (ルータの電源が後から入った場合に自動復帰するため)
+constexpr uint32_t WIFI_FALLBACK_RETRY_MS    = 300000;
+
+// ---------------------------------------------------------------------
+// 表示モード・設定保存
+// ---------------------------------------------------------------------
+// IP アドレスなどの案内を自動表示した後、通常表示へ戻るまでの時間
+constexpr uint32_t INFO_AUTO_RETURN_MS    = 30000;
+// レバー操作後、最後の操作からこの時間たってから保存する
+// (フラッシュの書き込み回数を減らして寿命を守るため)
+constexpr uint32_t SETTINGS_SAVE_DELAY_MS = 5000;
 
 // ---------------------------------------------------------------------
 // シリアル
