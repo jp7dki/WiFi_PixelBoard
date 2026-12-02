@@ -2,6 +2,7 @@
 
 #include "config.h"
 #include "font5x7.h"
+#include "font_misaki.h"
 
 namespace text {
 
@@ -48,8 +49,12 @@ bool isDigit(uint32_t cp) {
 }
 
 // 描画する字形と、その中で実際に使う列の範囲 [first, first+count) を求める。
-// 英字は空白列を詰めて (プロポーショナル)、27 列により多くの文字が入るようにする。
-// 数字は時計表示で桁がガタつかないよう 5 列固定にする。
+//   英数字 (ASCII) … 5x7 フォント。英字は空白列を詰めて (プロポーショナル)、
+//                     27 列により多くの文字が入るようにする。
+//                     数字は時計表示などで桁がガタつかないよう 5 列固定にする。
+//   それ以外       … 美咲フォント (日本語・記号)。全角は 7 列固定で、文字間 1 列と合わせて
+//                     8 列ごとに並ぶ (詰めると漢字の形が崩れて読みにくくなるため)。
+//   どちらにも無い … '?' を表示
 struct GlyphSpan {
     const uint8_t* columns;  // nullptr なら空白
     uint8_t        first;
@@ -62,7 +67,13 @@ GlyphSpan resolveGlyph(uint32_t cp) {
     }
     const uint8_t* g = font5x7::glyph(cp);
     if (g == nullptr) {
-        g = font5x7::glyph(REPLACEMENT_CHAR);
+        const uint8_t* cols;
+        uint8_t        w;
+        if (font_misaki::find(cp, cols, w)) {
+            return {cols, 0, w};
+        }
+        g  = font5x7::glyph(REPLACEMENT_CHAR);
+        cp = REPLACEMENT_CHAR;
     }
     if (isDigit(cp)) {
         return {g, 0, font5x7::GLYPH_WIDTH};

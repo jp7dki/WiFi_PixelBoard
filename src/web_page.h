@@ -26,6 +26,7 @@ input[type=range]{width:100%}
 input[type=color]{width:64px;height:40px;border:none;background:none;padding:0}
 .row{display:flex;gap:8px;align-items:center}
 .row input[type=text]{flex:1}
+button:disabled{opacity:.5}
 button{margin-top:16px;width:100%;padding:12px;font-size:1rem;border:none;border-radius:8px;background:var(--accent);color:#fff;font-weight:bold}
 button.sub{width:auto;margin-top:0;padding:10px 14px;background:var(--sub)}
 .msg{min-height:1.3em;margin-top:8px;font-size:.9rem}
@@ -57,7 +58,8 @@ a.link{display:inline-block;margin-top:10px;color:var(--accent);font-weight:bold
 <label for="message">表示する文字列</label>
 <input type="text" id="message" autocomplete="off">
 <div class="note">27 ドットに収まれば固定表示、収まらなければスクロールします。<br>
-現在は英数字・記号のみ対応 (日本語は今後対応)。</div>
+英数字・ひらがな・カタカナ・漢字 (JIS 第一/第二水準)・記号に対応。絵文字は「?」になります。<br>
+<span id="bytes"></span></div>
 
 <label>文字の色 (時計・メッセージ共通)</label>
 <div class="row"><input type="color" id="color"><span id="colorText"></span></div>
@@ -115,6 +117,16 @@ function radio(name, value) {
 }
 const radioValue = name => document.querySelector(`input[name=${name}]:checked`).value;
 
+// 上限はバイト数 (UTF-8)。日本語は 1 文字 3 バイトなので文字数では数えられない
+let maxBytes = 512;
+const byteLength = t => new TextEncoder().encode(t).length;
+function showBytes() {
+  const n = byteLength($('message').value);
+  $('bytes').textContent = n + ' / ' + maxBytes + ' バイト (日本語は 1 文字 3 バイト)';
+  $('bytes').style.color = n > maxBytes ? '#d00' : '';
+  $('saveDisplay').disabled = n > maxBytes;
+}
+
 function showSpeed() { $('speedText').textContent = $('speed').value + ' ドット/秒'; }
 function showBrightness() { $('brightnessText').textContent = $('brightness').value + ' / ' + $('brightness').max; }
 function showColor() { $('colorText').textContent = $('color').value.toUpperCase(); }
@@ -123,7 +135,7 @@ async function load() {
   const r = await fetch('/api/settings');
   const s = await r.json();
   $('message').value = s.message;
-  $('message').maxLength = s.messageMaxBytes;
+  maxBytes = s.messageMaxBytes;
   $('color').value = s.color.toLowerCase();
   $('brightness').max = s.brightnessMax;
   $('brightness').value = s.brightness;
@@ -134,7 +146,7 @@ async function load() {
   $('status').textContent = s.status;
   radio('homeMode', s.homeMode);
   radio('clockSeconds', s.clockSeconds ? '1' : '0');
-  showSpeed(); showBrightness(); showColor();
+  showSpeed(); showBrightness(); showColor(); showBytes();
 }
 
 async function post(url, data, msgEl, okText) {
@@ -184,6 +196,7 @@ $('scan').onclick = async () => {
   $('scan').disabled = false;
 };
 
+$('message').oninput = showBytes;
 $('speed').oninput = showSpeed;
 $('brightness').oninput = showBrightness;
 $('color').oninput = showColor;

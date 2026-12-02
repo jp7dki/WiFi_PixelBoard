@@ -96,11 +96,12 @@ constexpr uint32_t FRAME_INTERVAL_MS = 20;  // 50fps。189個の送信は約6ms�
 // ---------------------------------------------------------------------
 // 文字表示
 // ---------------------------------------------------------------------
-constexpr uint16_t TEXT_MAX_BYTES         = 256;  // 表示文字列の最大長 (UTF-8 バイト数)
+// 表示文字列の最大長 (UTF-8 のバイト数)。日本語は 1 文字 3 バイトなので約 170 文字
+constexpr uint16_t TEXT_MAX_BYTES         = 512;
 constexpr uint32_t SCROLL_STEP_MS_DEFAULT = 50;   // 1 ピクセル/50ms = 20 ピクセル/秒
 constexpr uint32_t SCROLL_STEP_MS_MIN     = 15;   // 最速 (約 67 ピクセル/秒)
 constexpr uint32_t SCROLL_STEP_MS_MAX     = 250;  // 最遅 (4 ピクセル/秒)
-constexpr const char* DEFAULT_MESSAGE     = "WiFi PixelBoard";
+constexpr const char* DEFAULT_MESSAGE     = "WiFi PixelBoard へようこそ";
 // 文字色 (R, G, B)。真っ白より少し暖色の方が目に優しく、電流も少ない
 constexpr uint8_t TEXT_COLOR_DEFAULT_R = 255;
 constexpr uint8_t TEXT_COLOR_DEFAULT_G = 180;
