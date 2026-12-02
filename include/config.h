@@ -116,6 +116,14 @@ constexpr const char* AP_PASSWORD    = "pixelboard";
 constexpr uint16_t WEB_PORT = 80;
 constexpr uint16_t DNS_PORT = 53;  // AP モードで全ドメインを自分に向ける (設定画面が自動で開く)
 
+// OTA (ネットワーク経由のファームウェア更新) のパスワード。
+// PlatformIO からの更新と、Web の更新ページ (ユーザー名 OTA_USER) の両方で使う。
+// 同じ Wi-Fi の第三者に書き換えられないよう、自分だけのものに変更することを推奨
+// (変更したら platformio.ini の --auth= も合わせて変えること)
+constexpr const char* OTA_USER     = "admin";
+constexpr const char* OTA_PASSWORD = "pixelboard";
+constexpr uint16_t    OTA_PORT     = 3232;  // ArduinoOTA の標準ポート
+
 // 起動後この時間内に Wi-Fi に繋がらなければ、設定を直せるよう AP も立ち上げる
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS   = 30000;
 // 接続が切れている間、再接続を試みる間隔

@@ -1,5 +1,5 @@
 // WiFi PixelBoard ファームウェア
-// Step 4b: 時計 (NTP + RTC) + 設定の保存 + Wi-Fi (AP / STA) + Web 設定ページ
+// Step 4c: OTA 更新 + 時計 (NTP + RTC) + 設定の保存 + Wi-Fi (AP / STA) + Web 設定ページ
 //
 // 操作:
 //   押しボタン短押し … 次のモード
@@ -14,6 +14,7 @@
 #include "clock_face.h"
 #include "display.h"
 #include "input.h"
+#include "ota.h"
 #include "scroller.h"
 #include "settings.h"
 #include "test_pattern.h"
@@ -29,12 +30,14 @@ constexpr uint32_t PUBLISH_INTERVAL_MS = 2000;  // Web 側の状態表示を更�
 constexpr uint32_t RESTART_DELAY_MS    = 2000;  // Web の応答を返し切ってから再起動するための猶予
 constexpr size_t   INFO_TEXT_MAX       = 128;
 constexpr size_t   STATUS_TEXT_MAX     = 192;
+constexpr uint32_t OTA_FAILED_SHOW_MS  = 3000;  // 更新失敗の赤いバーを見せる時間
 
 enum class Mode : uint8_t {
     Clock,        // 時計
     Message,      // 設定されたメッセージ
     Info,         // Wi-Fi の接続情報 (IP アドレス / AP の名前など)
     TestPattern,  // Step 2 のテストパターン
+    Updating,     // OTA 書き込み中の進み具合バー
 };
 
 settings::Values cfg;
@@ -47,6 +50,8 @@ uint32_t restartAtMs     = 0;
 uint32_t lastFrameMs     = 0;
 uint32_t lastLogMs       = 0;
 uint32_t lastPublishMs   = 0;
+ota::State lastOtaState  = ota::State::Idle;
+uint32_t otaFailedAtMs   = 0;
 char     infoText[INFO_TEXT_MAX] = "";
 
 const char* modeName() {
@@ -54,6 +59,7 @@ const char* modeName() {
         case Mode::Clock:   return "CLOCK";
         case Mode::Message: return "MESSAGE";
         case Mode::Info:    return "INFO";
+        case Mode::Updating: return "UPDATING";
         default:            return test_pattern::currentName();
     }
 }
@@ -80,6 +86,8 @@ void enterMode(Mode m, uint32_t now) {
             break;
         case Mode::TestPattern:
             test_pattern::reset();
+            break;
+        case Mode::Updating:
             break;
     }
     Serial.printf("[ui] mode -> %s\n", modeName());
@@ -127,6 +135,8 @@ void nextMode(uint32_t now) {
         case Mode::Info:
             enterMode(Mode::TestPattern, now);
             break;
+        case Mode::Updating:
+            break;  // 更新中はボタンでモードを変えない
         case Mode::TestPattern:
             // テストパターンを全部見終わったら時計に戻る
             if (test_pattern::next()) {
@@ -193,7 +203,7 @@ void handleInput(input::Event ev, uint32_t now) {
 // Web 設定ページからの変更を取り込む
 void handleWebRequests(uint32_t now) {
     settings::Values fromWeb;
-    if (web_server::takeDisplayUpdate(fromWeb)) {
+    if (mode != Mode::Updating && web_server::takeDisplayUpdate(fromWeb)) {
         strncpy(cfg.message, fromWeb.message, sizeof(cfg.message) - 1);
         cfg.color            = fromWeb.color;
         cfg.brightnessLevel  = fromWeb.brightnessLevel;
@@ -219,6 +229,34 @@ void handleWebRequests(uint32_t now) {
     }
 }
 
+// OTA の状態が変わったときの表示切替
+void handleOta(uint32_t now) {
+    ota::handle();
+    const ota::State st = ota::state();
+    if (st != lastOtaState) {
+        lastOtaState = st;
+        switch (st) {
+            case ota::State::Running:
+                enterMode(Mode::Updating, now);
+                break;
+            case ota::State::Success:
+                showNotice("UPDATE OK", now);
+                scheduleRestart(now);
+                break;
+            case ota::State::Failed:
+                mode          = Mode::Updating;  // 赤いバーを少し見せる
+                otaFailedAtMs = now;
+                break;
+            case ota::State::Idle:
+                break;
+        }
+    }
+    if (st == ota::State::Failed && now - otaFailedAtMs >= OTA_FAILED_SHOW_MS) {
+        ota::acknowledgeFailure();
+        enterHome(now);
+    }
+}
+
 void publishState(uint32_t now) {
     char status[STATUS_TEXT_MAX];
     char info[INFO_TEXT_MAX];
@@ -238,7 +276,7 @@ void setup() {
     // USB シリアルは PC 側が開いていなくても先へ進む (待つと単体起動できなくなる)
     Serial.begin(config::SERIAL_BAUD);
     Serial.println();
-    Serial.println("=== WiFi PixelBoard: Step 4b (clock / NTP / RTC) ===");
+    Serial.println("=== WiFi PixelBoard: Step 4c (OTA) ===");
 
     // 表示を最初に立ち上げる (Wi-Fi の準備中も画面が真っ暗にならないように)
     display::begin();
@@ -276,11 +314,13 @@ void loop() {
     handleWebRequests(now);
 
     // --- Wi-Fi ---
-    if (wifi_manager::update(now)) {
+    // (OTA 書き込み中は進み具合バーを出し続けたいので、案内表示への切替はしない)
+    if (wifi_manager::update(now) && mode != Mode::Updating) {
         // 状態が変わったら案内を出す。繋がったときは IP を見せてから自動で普段の表示へ戻る
         switch (wifi_manager::state()) {
             case wifi_manager::State::Connected:
                 time_keeper::onWifiConnected();
+                ota::begin();  // PlatformIO からの書き込み受付 (2 回目以降は何もしない)
                 showInfo(now, true);
                 break;
             case wifi_manager::State::ApFallback:
@@ -296,6 +336,7 @@ void loop() {
         lastPublishMs = 0;
     }
     time_keeper::update(now);
+    handleOta(now);
 
     // --- 時間経過による処理 (引き算で比較すると millis() が一周しても正しく動く) ---
     if (mode == Mode::Info && infoReturnAtMs != 0 &&
@@ -322,6 +363,8 @@ void loop() {
             clock_face::render(cfg.clockShowSeconds, cfg.color);
         } else if (mode == Mode::TestPattern) {
             test_pattern::render(now);
+        } else if (mode == Mode::Updating) {
+            ota::renderProgress();
         } else {
             scroller::render(now);
         }

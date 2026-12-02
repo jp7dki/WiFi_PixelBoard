@@ -80,6 +80,29 @@ pio run -t upload
 pio device monitor
 ```
 
+### Wi-Fi 経由で書き込む(OTA)
+一度 USB で書き込んだ後は、ケーブルなしで更新できます。PC と表示板が同じ Wi-Fi にいる必要があります。
+パスワードは `include/config.h` の `OTA_PASSWORD`(初期値 `pixelboard`)です。
+
+**方法 1: VS Code(PlatformIO)から**
+1. 画面下のステータスバーの環境名(`env:pixelboard`)をクリックし、`env:pixelboard_ota` を選ぶ
+2. →(Upload)を押す。表示板に緑のバーが出て、完了すると再起動します
+3. `pixelboard.local` が見つからないと言われたら、`platformio.ini` の `upload_port` を表示板の IP アドレスに書き換える
+
+```bash
+pio run -e pixelboard_ota -t upload
+```
+
+**方法 2: ブラウザから**
+1. ✓(Build)でビルドする → `.pio/build/pixelboard/firmware.bin` ができる
+   (`.pio` は隠しフォルダです。Finder では ⌘ + Shift + . で表示)
+2. 設定ページの「更新ページを開く」(`http://pixelboard.local/update`)を開く
+3. ユーザー名 `admin`、パスワード `pixelboard` でログイン
+4. `firmware.bin` を選んで「書き込む」
+
+> パスワードを変える場合は `config.h` の `OTA_PASSWORD` と `platformio.ini` の `--auth=` の両方を変え、一度 USB で書き込んでください。
+> 書き込みに失敗しても、今動いているプログラムは壊れません(もう一方の領域に書き込むため)。
+
 ### 書き込めないとき
 BOOT ボタンを押したままリセット(または USB を挿し直し)→ BOOT を離す → もう一度 Upload。
 
@@ -171,3 +194,12 @@ BOOT ボタンを押したままリセット(または USB を挿し直し)→ B
 - [ ] Step 2 のテストパターン(配線順・縦横スイープ・色)が以前と同じに見える
 - [ ] 時計表示を数分見ていて、意図しないピクセルの点灯・消灯が起きない
 - [ ] Web 設定ページを開いて操作している最中も、時計・スクロールが乱れない
+
+### Step 4c: OTA(Wi-Fi 経由の書き込み)
+- [ ] 起動ログ(Wi-Fi 接続後)に `[ota] ready: pixelboard.local port 3232` が出る
+- [ ] VS Code で `env:pixelboard_ota` を選んで Upload → 表示板に緑のバーが左から伸び、`UPDATE OK` の後に再起動する
+- [ ] 設定ページの「更新ページを開く」で、ユーザー名・パスワードを聞かれる(間違えると開けない)
+- [ ] 更新ページから `firmware.bin` を書き込む → 同様にバー表示 → `UPDATE OK` → 再起動 → 10 秒後にブラウザが設定ページに戻る
+- [ ] 更新ページで `.bin` 以外のファイル(例: 画像)を選ぶと拒否される
+- [ ] 書き込み途中でブラウザを閉じる → 30 秒後に赤いバーが 3 秒出て元の表示に戻り、今のプログラムのまま動き続ける
+- [ ] 書き込み後も、設定(文字列・明るさ・Wi-Fi)が消えていない

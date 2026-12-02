@@ -7,6 +7,7 @@
 #include <mutex>
 
 #include "config.h"
+#include "ota.h"
 #include "web_page.h"
 #include "wifi_manager.h"
 
@@ -202,6 +203,58 @@ void handleScan(AsyncWebServerRequest* req) {
     sendJson(req, doc);
 }
 
+// 更新ページと書き込みはパスワード必須 (同じ Wi-Fi の第三者に書き換えさせないため)
+bool authorized(AsyncWebServerRequest* req) {
+    return req->authenticate(config::OTA_USER, config::OTA_PASSWORD);
+}
+
+// GET /update : 更新ページ
+void handleUpdatePage(AsyncWebServerRequest* req) {
+    if (!authorized(req)) {
+        req->requestAuthentication();
+        return;
+    }
+    req->send(HTTP_OK, "text/html; charset=utf-8", web_page::UPDATE_HTML);
+}
+
+// POST /update : ファイルを受け取り終わった後に呼ばれる (結果を返す)
+void handleUpdateDone(AsyncWebServerRequest* req) {
+    if (!authorized(req)) {
+        req->requestAuthentication();
+        return;
+    }
+    JsonDocument doc;
+    const bool ok = ota::state() == ota::State::Success;
+    doc["ok"] = ok;
+    if (!ok) {
+        doc["error"] = ota::lastError()[0] ? ota::lastError() : "update failed";
+    }
+    AsyncResponseStream* res = req->beginResponseStream("application/json");
+    res->setCode(ok ? HTTP_OK : HTTP_BAD_REQUEST);
+    serializeJson(doc, *res);
+    req->send(res);
+}
+
+// POST /update : ファイルの一部が届くたびに呼ばれる (index = これまでに届いたバイト数)
+void handleUpdateUpload(AsyncWebServerRequest* req, const String& filename, size_t index,
+                        uint8_t* data, size_t len, bool final) {
+    if (!authorized(req)) {
+        return;  // 認証なしのデータは捨てる (応答は handleUpdateDone で 401 を返す)
+    }
+    if (index == 0) {
+        Serial.printf("[web] update upload: %s\n", filename.c_str());
+        if (!ota::webBegin()) {
+            return;
+        }
+    }
+    if (len > 0 && !ota::webWrite(data, len, index, req->contentLength())) {
+        return;
+    }
+    if (final) {
+        ota::webEnd();
+    }
+}
+
 void handleNotFound(AsyncWebServerRequest* req) {
     // AP モードでは、スマホが接続確認に使う URL などをすべて設定画面へ誘導する
     // (これで「ログインが必要です」の通知から設定画面が開く)
@@ -222,6 +275,8 @@ void begin() {
     server.on("/api/display", HTTP_POST, handlePostDisplay);
     server.on("/api/wifi", HTTP_POST, handlePostWifi);
     server.on("/api/scan", HTTP_GET, handleScan);
+    server.on("/update", HTTP_GET, handleUpdatePage);
+    server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
     server.onNotFound(handleNotFound);
     server.begin();
     Serial.printf("[web] server started on port %u\n", config::WEB_PORT);

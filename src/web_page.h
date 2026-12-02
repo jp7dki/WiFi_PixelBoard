@@ -32,6 +32,7 @@ button.sub{width:auto;margin-top:0;padding:10px 14px;background:var(--sub)}
 .status{font-size:.9rem;color:var(--sub);word-break:break-all}
 .choice{display:flex;gap:20px}
 .choice label{color:var(--fg);font-size:1rem;margin:4px 0}
+a.link{display:inline-block;margin-top:10px;color:var(--accent);font-weight:bold}
 .note{font-size:.8rem;color:var(--sub);margin-top:6px}
 </style>
 </head>
@@ -85,6 +86,12 @@ button.sub{width:auto;margin-top:0;padding:10px 14px;background:var(--sub)}
 <div class="msg" id="wifiMsg"></div>
 <div class="note">再起動後、表示板に IP アドレスが流れます。<br>
 同じ Wi-Fi のスマホ・PC から http://pixelboard.local/ でも開けます。</div>
+</section>
+
+<section>
+<h2>ファームウェア更新</h2>
+<div class="note">ビルドした firmware.bin を Wi-Fi 経由で書き込みます (パスワードが必要です)。</div>
+<a class="link" href="/update">更新ページを開く</a>
 </section>
 
 <section>
@@ -184,6 +191,83 @@ load();
 setInterval(async () => {
   try { const s = await (await fetch('/api/settings')).json(); $('status').textContent = s.status; } catch (e) {}
 }, 5000);
+</script>
+</body>
+</html>
+)HTML";
+
+// ファームウェア更新ページ (/update)。ログイン後に表示される
+const char UPDATE_HTML[] = R"HTML(<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PixelBoard 更新</title>
+<style>
+:root{--bg:#f4f4f6;--card:#fff;--fg:#222;--sub:#666;--accent:#e07b00;--line:#ddd}
+@media (prefers-color-scheme:dark){:root{--bg:#15161a;--card:#22242a;--fg:#eee;--sub:#aaa;--line:#3a3c44}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem;margin:4px 0 12px}
+section{background:var(--card);border-radius:12px;padding:16px;margin-bottom:16px;box-shadow:0 1px 3px #0002}
+input[type=file]{width:100%;margin:8px 0}
+button{margin-top:12px;width:100%;padding:12px;font-size:1rem;border:none;border-radius:8px;background:var(--accent);color:#fff;font-weight:bold}
+button:disabled{opacity:.5}
+progress{width:100%;height:20px;margin-top:12px}
+.msg{min-height:1.3em;margin-top:8px}
+.note{font-size:.85rem;color:var(--sub);line-height:1.6}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<h1>ファームウェア更新</h1>
+<section>
+<div class="note">
+PlatformIO でビルドした <b>.pio/build/pixelboard/firmware.bin</b> を選んで「書き込む」を押してください。<br>
+書き込み中は表示板に緑のバーが出ます。完了すると自動で再起動します。<br>
+失敗しても今のプログラムは壊れず、そのまま動き続けます。
+</div>
+<input type="file" id="file" accept=".bin">
+<button id="go">書き込む</button>
+<progress id="bar" max="100" value="0"></progress>
+<div class="msg" id="msg"></div>
+</section>
+<a href="/">← 設定ページへ戻る</a>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+$('go').onclick = () => {
+  const f = $('file').files[0];
+  if (!f) { $('msg').textContent = 'ファイルを選んでください'; return; }
+  if (!f.name.endsWith('.bin')) { $('msg').textContent = '.bin ファイルを選んでください'; return; }
+  const fd = new FormData();
+  fd.append('firmware', f, f.name);
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/update');
+  xhr.upload.onprogress = e => {
+    if (e.lengthComputable) {
+      const p = Math.round(e.loaded * 100 / e.total);
+      $('bar').value = p;
+      $('msg').textContent = '送信中… ' + p + '%';
+    }
+  };
+  xhr.onload = () => {
+    let j = {};
+    try { j = JSON.parse(xhr.responseText); } catch (e) {}
+    if (xhr.status === 200 && j.ok) {
+      $('msg').textContent = '書き込み完了。再起動します (約 10 秒後に設定ページへ戻ります)';
+      setTimeout(() => location.href = '/', 10000);
+    } else {
+      $('msg').textContent = '失敗: ' + (j.error || ('HTTP ' + xhr.status));
+      $('go').disabled = false;
+    }
+  };
+  xhr.onerror = () => { $('msg').textContent = '通信エラー'; $('go').disabled = false; };
+  $('go').disabled = true;
+  xhr.send(fd);
+};
 </script>
 </body>
 </html>
