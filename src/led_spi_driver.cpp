@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <driver/spi_master.h>
 #include <esp_heap_caps.h>
+#include <soc/spi_struct.h>
 #include <string.h>
 
 #include "config.h"
@@ -14,12 +15,13 @@ namespace {
 constexpr uint8_t  SPI_BITS_PER_LED_BIT  = 4;
 constexpr uint8_t  BITS_PER_BYTE         = 8;
 constexpr uint32_t USEC_PER_SEC          = 1000000;
-// 送信の先頭に置く Low。出力が確実に Low から始まるようにするため
-constexpr size_t   LEAD_ZERO_BYTES       = 8;
-// 末尾の Low (リセット) のバイト数 = 時間 × 速度 ÷ 8 (切り上げ)
+// Low (リセット) のバイト数 = 時間 × 速度 ÷ 8 (切り上げ)
 constexpr size_t   RESET_ZERO_BYTES =
     (static_cast<uint64_t>(config::LED_RESET_US) * config::LED_SPI_CLOCK_HZ / USEC_PER_SEC +
      BITS_PER_BYTE - 1) / BITS_PER_BYTE;
+// 送信の先頭にもリセット分の Low を置く。直前に線が High になっていた場合
+// (起動直後など) でも、LED がいったん区切ってから新しいコマを受け取れるようにするため
+constexpr size_t   LEAD_ZERO_BYTES = RESET_ZERO_BYTES;
 
 // LED の 2 ビット分 → SPI の 1 バイト。上位ビットから順に送られる。
 //   LED "0" = 1000, LED "1" = 1100
@@ -71,6 +73,16 @@ bool begin(uint8_t pin, size_t byteCount) {
     if (spi_bus_add_device(SPI2_HOST, &dev, &device) != ESP_OK) {
         Serial.println("[led] SPI device add failed");
         return false;
+    }
+
+    // 【重要】送信していない間のデータ線を Low にする。
+    // ESP32-C3 の SPI は初期状態 (d_pol = 1) だと待機中にデータ線を High にする。
+    // High のまま次の送信が始まると、LED は最初の High→Low を「1 ビット目」と誤解し、
+    // 全データが 1 ビットずれて表示全体が崩れる。ESP-IDF の初期化はこのビットを変えないので自分で設定する。
+    GPSPI2.ctrl.d_pol = 0;
+    // 設定は「更新」操作で反映される。初回送信を待たずに今すぐ Low にする
+    GPSPI2.cmd.update = 1;
+    while (GPSPI2.cmd.update) {
     }
 
     memset(&transaction, 0, sizeof(transaction));
