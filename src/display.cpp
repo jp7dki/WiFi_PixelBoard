@@ -1,17 +1,28 @@
 #include "display.h"
 
+#include <Arduino.h>
 #include <NeoPixelBus.h>
+#include <string.h>
 
 #include "config.h"
+#include "led_spi_driver.h"
 
 namespace display {
 
 namespace {
 
-// SK6812-EC20 は GRB の順で色を受け取る RGB 3色タイプ。
-// RMT チャンネル 0 を使い、ビット波形はハードウェアに生成させる。
+// SK6812-EC20 は G, R, B の順で色を受け取る RGB 3色タイプ。
+// 送信方式は config::LED_USE_SPI_DMA で選ぶ (RMT 方式は比較・予備用に残している)。
 using Strip = NeoPixelBus<NeoGrbFeature, NeoEsp32Rmt0Sk6812Method>;
 Strip strip(config::LED_COUNT, config::PIN_LED_DATA);
+
+constexpr uint8_t BYTES_PER_LED = 3;
+// 実際に LED へ送る値 (輝度・リミッタ適用後、G, R, B の順)
+uint8_t outBytes[config::LED_COUNT * BYTES_PER_LED];
+// 前回送った値。同じ内容なら送信を省く
+uint8_t sentBytes[config::LED_COUNT * BYTES_PER_LED];
+bool     hasSent      = false;
+uint32_t lastSendMs   = 0;
 
 // 描画用バッファ (配線順)。輝度・リミッタ適用前の「本来の色」を保持する。
 Rgb frame[config::LED_COUNT];
@@ -36,7 +47,11 @@ uint16_t xyToIndex(uint8_t x, uint8_t y) {
 }
 
 void begin() {
-    strip.Begin();
+    if (config::LED_USE_SPI_DMA) {
+        led_spi_driver::begin(config::PIN_LED_DATA, sizeof(outBytes));
+    } else {
+        strip.Begin();
+    }
     clear();
     show();
 }
@@ -97,13 +112,38 @@ void show() {
 
     for (uint16_t i = 0; i < config::LED_COUNT; i++) {
         const Rgb& c = frame[i];
-        strip.SetPixelColor(i, RgbColor(c.r * totalScale / SCALE_ONE,
-                                        c.g * totalScale / SCALE_ONE,
-                                        c.b * totalScale / SCALE_ONE));
+        uint8_t* o = &outBytes[i * BYTES_PER_LED];
+        o[0] = c.g * totalScale / SCALE_ONE;
+        o[1] = c.r * totalScale / SCALE_ONE;
+        o[2] = c.b * totalScale / SCALE_ONE;
     }
     estimatedCurrentMa = requestedMa * limitScale / SCALE_ONE;
 
-    strip.Show();
+    // --- 3. 送信 ---
+    // 内容が前回と同じなら送らない (時計なら送信は 1 秒に 1〜2 回になる)。
+    // ただし万一 LED が受信に失敗していても直るよう、一定間隔で送り直す。
+    const uint32_t now = millis();
+    if (hasSent && memcmp(outBytes, sentBytes, sizeof(outBytes)) == 0 &&
+        now - lastSendMs < config::LED_REFRESH_INTERVAL_MS) {
+        return;
+    }
+
+    bool sent;
+    if (config::LED_USE_SPI_DMA) {
+        sent = led_spi_driver::send(outBytes);
+    } else {
+        for (uint16_t i = 0; i < config::LED_COUNT; i++) {
+            const uint8_t* o = &outBytes[i * BYTES_PER_LED];
+            strip.SetPixelColor(i, RgbColor(o[1], o[0], o[2]));
+        }
+        strip.Show();
+        sent = true;
+    }
+    if (sent) {
+        memcpy(sentBytes, outBytes, sizeof(outBytes));
+        hasSent    = true;
+        lastSendMs = now;
+    }
 }
 
 uint32_t lastEstimatedCurrentMa() {
