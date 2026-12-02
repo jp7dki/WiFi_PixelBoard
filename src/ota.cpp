@@ -92,11 +92,18 @@ void handle() {
     if (started) {
         ArduinoOTA.handle();
     }
-    // Web アップロードが途中で途切れたまま「書き込み中」で固まらないようにする
-    if (currentState == State::Running && Update.isRunning() &&
-        millis() - lastActivityMs > WEB_UPLOAD_TIMEOUT_MS) {
-        Update.abort();
-        setError("upload timeout");
+    // Web アップロードが途中で途切れたまま「書き込み中」で固まらないようにする。
+    // 注意: lastActivityMs は Web サーバのタスクが随時更新する。
+    // 先に現在時刻を読むと、その直後に割り込まれて lastActivityMs の方が新しくなり、
+    // 引き算が負 (符号なしでは約 43 億) になって誤って「タイムアウト」と判定してしまう。
+    // そのため lastActivityMs を先に読み、差は符号付きで扱う。
+    if (currentState == State::Running && Update.isRunning()) {
+        const uint32_t last    = lastActivityMs.load();
+        const int32_t  elapsed = static_cast<int32_t>(millis() - last);
+        if (elapsed > static_cast<int32_t>(WEB_UPLOAD_TIMEOUT_MS)) {
+            Update.abort();
+            setError("upload timeout");
+        }
     }
 }
 
@@ -167,7 +174,13 @@ bool webWrite(const uint8_t* data, size_t len, size_t totalSoFar, size_t content
     lastActivityMs = millis();
     if (contentLength > 0) {
         const uint64_t p = static_cast<uint64_t>(totalSoFar + len) * 100 / contentLength;
-        percent = static_cast<uint8_t>(p > PERCENT_MAX ? PERCENT_MAX : p);
+        const uint8_t  newPercent = static_cast<uint8_t>(p > PERCENT_MAX ? PERCENT_MAX : p);
+        // 10% ごとにログを出す (途中で止まった場合に、どこまで進んだか分かるように)
+        constexpr uint8_t LOG_STEP = 10;
+        if (newPercent / LOG_STEP != percent / LOG_STEP) {
+            Serial.printf("[ota] web upload %u%%\n", newPercent);
+        }
+        percent = newPercent;
     }
     return true;
 }

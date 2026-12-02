@@ -140,7 +140,10 @@ void update(uint32_t nowMs) {
     // --- RTC の 1 秒割り込み ---
     if (tickPending) {
         tickPending = false;
-        const uint32_t sinceTickMs = nowMs - tickMs;
+        // tickMs は割り込みで更新されるので、先に読んでから現在時刻を取る
+        // (逆順だと間に割り込まれたとき引き算が負になる)
+        const uint32_t tickAt      = tickMs;
+        const uint32_t sinceTickMs = millis() - tickAt;
         if (rtcResyncPending && sinceTickMs < TICK_FRESH_MS) {
             rtcResyncPending = false;
             lastRtcResyncMs  = nowMs;
