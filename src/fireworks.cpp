@@ -15,22 +15,36 @@ constexpr uint8_t W = config::MATRIX_WIDTH;
 constexpr uint8_t H = config::MATRIX_HEIGHT;
 
 // ---- 物理パラメータ (単位: ピクセル, 秒) ----
-constexpr float GRAVITY          = 7.0f;   // 下向きの加速度 [px/s^2]
+// 本物の花火は「①全方向へ同じ速さで飛び出して丸く広がる → ②空気抵抗で止まる →
+// ③重力でゆっくり垂れ下がりながら消える」という順に見える。これを次の考え方で再現する:
+//  - 粒は全部ほぼ同じ速さ・等間隔の角度で飛ばす (速さがバラバラだと円ではなく塊に見える)
+//  - 広がっている間は空気抵抗を強く、重力はほぼ効かせない (形が崩れず円のまま広がる)
+//  - 広がり終わってから重力を効かせ、空気抵抗を弱めて垂れ下がらせる
+constexpr float GRAVITY          = 7.0f;   // 打ち上げ玉の減速 [px/s^2]
 constexpr float ROCKET_SPEED_MIN = 7.0f;   // 打ち上げの初速 [px/s] (上向き)
-constexpr float ROCKET_SPEED_MAX = 10.0f;
-constexpr float BURST_SPEED_MIN  = 3.5f;   // 弾けた粒の速さ [px/s]
-constexpr float BURST_SPEED_MAX  = 8.0f;
-constexpr float PARTICLE_LIFE_MIN = 0.7f;  // 粒が光っている時間 [s]
-constexpr float PARTICLE_LIFE_MAX = 1.5f;
-constexpr float AIR_DRAG         = 1.5f;   // 空気抵抗 (速さが毎秒この割合で減る)
+constexpr float ROCKET_SPEED_MAX = 9.0f;
+constexpr float BURST_Y_MIN      = 2.6f;   // 弾ける高さ (0 = 最上段)。円が上下に収まるよう中央付近
+constexpr float BURST_Y_MAX      = 3.4f;
+constexpr float RADIUS_MIN       = 2.6f;   // 広がりきったときの円の半径 [px]
+constexpr float RADIUS_MAX       = 3.6f;
+constexpr float RADIUS_WIDE_MAX  = 1.5f;   // 横長の画面を活かして横にこの倍率まで広げることがある
+constexpr float SPEED_JITTER     = 0.06f;  // 粒ごとの速さのばらつき (円が完全すぎると機械的に見える)
+constexpr float EXPAND_DRAG      = 6.0f;   // 広がる間の空気抵抗 [1/s] (大きいほど早く止まる)
+constexpr float EXPAND_TIME      = 0.45f;  // 広がる時間 [s] (この間は重力を徐々に効かせる)
+constexpr float FALL_GRAVITY     = 4.0f;   // 垂れ下がるときの重力 [px/s^2]
+constexpr float FALL_DRAG        = 1.2f;   // 垂れ下がるときの空気抵抗 [1/s]
+constexpr float PARTICLE_LIFE_MIN = 1.3f;  // 粒が光っている時間 [s]
+constexpr float PARTICLE_LIFE_MAX = 1.9f;
+constexpr float FADE_START       = 0.45f;  // 寿命のこの割合までは明るさを保ち、そこから消えていく
 constexpr float MAX_DT           = 0.05f;  // 処理が遅れても 1 回に進める時間の上限 [s]
 
-constexpr uint8_t PARTICLES_PER_BURST_MIN = 14;
-constexpr uint8_t PARTICLES_PER_BURST_MAX = 24;
+constexpr uint8_t PARTICLES_PER_BURST_MIN = 18;
+constexpr uint8_t PARTICLES_PER_BURST_MAX = 26;
 constexpr uint8_t MAX_PARTICLES           = 80;
 
-// 残像: 毎コマ、前のコマの明るさにこの値 /256 を掛ける (小さいほど残像が短い)
-constexpr uint16_t TRAIL_FADE = 190;
+// 残像: 毎コマ、前のコマの明るさにこの値 /256 を掛ける (小さいほど残像が短い)。
+// 長すぎると円の内側が塗りつぶされて「丸い輪」に見えなくなるので短めにする
+constexpr uint16_t TRAIL_FADE = 150;
 
 constexpr float TWO_PI_F   = 6.2831853f;
 constexpr uint32_t MS_PER_SEC = 1000;
@@ -81,17 +95,30 @@ void hueToRgb(uint8_t hue, uint8_t rgb[3]) {
     }
 }
 
-// 光を足し合わせる (粒が重なると明るくなる。255 で頭打ち)
-void addLight(float fx, float fy, const uint8_t rgb[3], uint8_t level) {
-    const int x = static_cast<int>(lroundf(fx));
-    const int y = static_cast<int>(lroundf(fy));
-    if (x < 0 || y < 0 || x >= W || y >= H) {
+// 1 マスに光を足す (粒が重なると明るくなる。255 で頭打ち)
+void addToCell(int x, int y, const uint8_t rgb[3], float level) {
+    if (x < 0 || y < 0 || x >= W || y >= H || level <= 0) {
         return;
     }
     for (uint8_t c = 0; c < 3; c++) {
-        const uint16_t v = canvas[y][x][c] + rgb[c] * level / 255;
+        const uint16_t v = canvas[y][x][c] + static_cast<uint16_t>(rgb[c] * level);
         canvas[y][x][c] = v > 255 ? 255 : v;
     }
+}
+
+// 粒の光を、位置に応じて周りの 4 マスに分けて置く (level は 0〜1)。
+// 27x7 の粗い画面でも粒がマスの間をなめらかに動き、広がる円の形が分かりやすくなる
+void addLight(float fx, float fy, const uint8_t rgb[3], float level) {
+    const float x0f = floorf(fx);
+    const float y0f = floorf(fy);
+    const float ax  = fx - x0f;  // 右のマスへ分ける割合
+    const float ay  = fy - y0f;  // 下のマスへ分ける割合
+    const int   x0  = static_cast<int>(x0f);
+    const int   y0  = static_cast<int>(y0f);
+    addToCell(x0,     y0,     rgb, level * (1 - ax) * (1 - ay));
+    addToCell(x0 + 1, y0,     rgb, level * ax * (1 - ay));
+    addToCell(x0,     y0 + 1, rgb, level * (1 - ax) * ay);
+    addToCell(x0 + 1, y0 + 1, rgb, level * ax * ay);
 }
 
 void launch() {
@@ -101,7 +128,7 @@ void launch() {
             r.x      = randf(2, W - 3);
             r.y      = H - 1;
             r.vy     = -randf(ROCKET_SPEED_MIN, ROCKET_SPEED_MAX);
-            r.burstY = randf(1.0f, 3.0f);  // 画面の中ほどより上で弾ける (上下に広がる余地を残す)
+            r.burstY = randf(BURST_Y_MIN, BURST_Y_MAX);
             r.hue    = static_cast<uint8_t>(esp_random());
             return;
         }
@@ -110,8 +137,12 @@ void launch() {
 
 void burst(const Rocket& r) {
     const uint8_t count = randRange(PARTICLES_PER_BURST_MIN, PARTICLES_PER_BURST_MAX);
-    // 横長の画面なので、横方向に少し広げると見栄えが良い
-    constexpr float WIDE = 1.8f;
+    // 空気抵抗 k で減速する粒は、初速 v0 のとき最終的に v0 / k だけ進む。
+    // そこから逆算して、狙った半径でぴたりと止まる初速にする
+    const float radius = randf(RADIUS_MIN, RADIUS_MAX);
+    const float speed0 = radius * EXPAND_DRAG;
+    const float wide   = randf(1.0f, RADIUS_WIDE_MAX);
+    const float angle0 = randf(0, TWO_PI_F);  // 毎回同じ向きに粒が並ばないよう全体を回す
     uint8_t made = 0;
     for (Particle& p : particles) {
         if (made >= count) {
@@ -120,12 +151,13 @@ void burst(const Rocket& r) {
         if (p.active) {
             continue;
         }
-        const float angle = randf(0, TWO_PI_F);
-        const float speed = randf(BURST_SPEED_MIN, BURST_SPEED_MAX);
+        // 等間隔の角度に飛ばす (ランダムな角度だと偏って円が欠ける)
+        const float angle = angle0 + TWO_PI_F * made / count;
+        const float speed = speed0 * randf(1.0f - SPEED_JITTER, 1.0f + SPEED_JITTER);
         p.active = true;
         p.x      = r.x;
         p.y      = r.y;
-        p.vx     = cosf(angle) * speed * WIDE;
+        p.vx     = cosf(angle) * speed * wide;
         p.vy     = sinf(angle) * speed;
         p.age    = 0;
         p.life   = randf(PARTICLE_LIFE_MIN, PARTICLE_LIFE_MAX);
@@ -151,7 +183,6 @@ void update(float dt) {
         }
     }
     // 光の粒
-    const float drag = 1.0f - AIR_DRAG * dt;
     for (Particle& p : particles) {
         if (!p.active) {
             continue;
@@ -161,8 +192,17 @@ void update(float dt) {
             p.active = false;
             continue;
         }
-        p.vx *= drag;
-        p.vy = p.vy * drag + GRAVITY * dt;
+        // 広がる段階 (0) → 垂れる段階 (1) へなめらかに移す。急に切り替えるとカクッと見える
+        float phase = p.age / EXPAND_TIME;
+        if (phase > 1.0f) {
+            phase = 1.0f;
+        }
+        phase *= phase;
+        const float dragK = EXPAND_DRAG + (FALL_DRAG - EXPAND_DRAG) * phase;
+        // expf で減速させると、dt が多少ばらついても進む距離が変わらない
+        const float keep = expf(-dragK * dt);
+        p.vx *= keep;
+        p.vy = p.vy * keep + FALL_GRAVITY * phase * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
     }
@@ -179,7 +219,7 @@ void draw() {
     }
     // 打ち上げ玉: 暖かい白の点
     static const uint8_t ROCKET_COLOR[3] = {255, 200, 120};
-    constexpr uint8_t ROCKET_LEVEL = 200;
+    constexpr float ROCKET_LEVEL = 0.8f;
     for (const Rocket& r : rockets) {
         if (r.active) {
             addLight(r.x, r.y, ROCKET_COLOR, ROCKET_LEVEL);
@@ -200,7 +240,11 @@ void draw() {
                 rgb[c] = static_cast<uint8_t>(rgb[c] + (255 - rgb[c]) * w);
             }
         }
-        const uint8_t level = static_cast<uint8_t>(255 * (1.0f - t));
+        // しばらくは明るいまま広がり、垂れ始めてから消えていく
+        float level = 1.0f;
+        if (t > FADE_START) {
+            level = 1.0f - (t - FADE_START) / (1.0f - FADE_START);
+        }
         addLight(p.x, p.y, rgb, level);
     }
 }
