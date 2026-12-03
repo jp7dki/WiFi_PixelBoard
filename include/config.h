@@ -169,8 +169,8 @@ constexpr uint32_t LIFE_END_HOLD_MS      = 2000; // 終わったとき最後の�
 // 花火
 // ---------------------------------------------------------------------
 constexpr uint32_t FIREWORKS_LAUNCH_MIN_MS = 400;   // 次の打ち上げまでの最短間隔 [ms]
-constexpr uint32_t FIREWORKS_LAUNCH_MAX_MS = 1500;  // 次の打ち上げまでの最長間隔 [ms]
-constexpr uint8_t  FIREWORKS_MAX_ROCKETS   = 3;     // 同時に上がる花火の数
+constexpr uint32_t FIREWORKS_LAUNCH_MAX_MS = 2000;  // 次の打ち上げまでの最長間隔 [ms]
+constexpr uint8_t  FIREWORKS_MAX_ROCKETS   = 1;     // 同時に上がる花火の数
 
 // ---------------------------------------------------------------------
 // スネークゲーム
