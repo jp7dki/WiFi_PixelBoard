@@ -173,6 +173,16 @@ constexpr uint32_t FIREWORKS_LAUNCH_MAX_MS = 1500;  // 次の打ち上げまで�
 constexpr uint8_t  FIREWORKS_MAX_ROCKETS   = 3;     // 同時に上がる花火の数
 
 // ---------------------------------------------------------------------
+// スネークゲーム
+// ---------------------------------------------------------------------
+constexpr uint32_t SNAKE_STEP_MS_START  = 260;  // 最初の速さ (1 マス進む間隔 [ms])
+constexpr uint32_t SNAKE_STEP_MS_MIN    = 110;  // 最速
+constexpr uint32_t SNAKE_SPEEDUP_MS     = 8;    // 餌を 1 個食べるごとに速くなる量 [ms]
+constexpr uint8_t  SNAKE_START_LENGTH   = 3;
+constexpr bool     SNAKE_WRAP           = true; // true: 端がつながる / false: 端は壁 (当たると終わり)
+constexpr uint32_t SNAKE_INPUT_GUARD_MS = 1000; // ゲームオーバー直後、うっかり再開しないよう入力を無視する時間
+
+// ---------------------------------------------------------------------
 // シリアル
 // ---------------------------------------------------------------------
 constexpr uint32_t SERIAL_BAUD = 115200;

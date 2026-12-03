@@ -3,7 +3,7 @@
 //
 // 操作:
 //   押しボタン短押し … 次のモード
-//       時計 → メッセージ → ライフゲーム → 花火 → 接続情報 → テストパターン 1〜7 → 時計 …
+//       時計 → メッセージ → ライフゲーム → 花火 → スネーク → 接続情報 → テストパターン 1〜7 → 時計 …
 //   押しボタン長押し (3 秒) … Wi-Fi 設定を消して再起動 (AP モードで起動し直す)
 //   レバー CW  小/大  … 輝度を 少し/大きく 上げる
 //   レバー CCW 小/大  … 輝度を 少し/大きく 下げる
@@ -19,6 +19,7 @@
 #include "ota.h"
 #include "scroller.h"
 #include "settings.h"
+#include "snake.h"
 #include "test_pattern.h"
 #include "time_keeper.h"
 #include "web_server.h"
@@ -39,6 +40,7 @@ enum class Mode : uint8_t {
     Message,      // 設定されたメッセージ
     Life,         // ライフゲーム
     Fireworks,    // 花火
+    Snake,        // スネークゲーム (レバーで操作)
     Info,         // Wi-Fi の接続情報 (IP アドレス / AP の名前など)
     TestPattern,  // Step 2 のテストパターン
     Updating,     // OTA 書き込み中の進み具合バー
@@ -64,6 +66,7 @@ const char* modeName() {
         case Mode::Message: return "MESSAGE";
         case Mode::Life:    return "LIFE";
         case Mode::Fireworks: return "FIREWORKS";
+        case Mode::Snake:   return "SNAKE";
         case Mode::Info:    return "INFO";
         case Mode::Updating: return "UPDATING";
         default:            return test_pattern::currentName();
@@ -91,6 +94,9 @@ void enterMode(Mode m, uint32_t now) {
             break;
         case Mode::Fireworks:
             fireworks::reset(now);
+            break;
+        case Mode::Snake:
+            snake::enter(now);
             break;
         case Mode::Info:
             wifi_manager::describe(infoText, sizeof(infoText));
@@ -158,7 +164,10 @@ void nextMode(uint32_t now) {
             enterMode(Mode::Fireworks, now);
             break;
         case Mode::Fireworks:
-            // 接続情報・テストパターンは一時的な確認用なので「普段の表示」は変えない
+            // ゲーム・接続情報・テストパターンは「普段の表示」にはしない
+            enterMode(Mode::Snake, now);
+            break;
+        case Mode::Snake:
             enterMode(Mode::Info, now);
             break;
         case Mode::Info:
@@ -202,6 +211,16 @@ void changeBrightness(int8_t delta, uint32_t now) {
 }
 
 void handleInput(input::Event ev, uint32_t now) {
+    // スネーク中はレバーをゲームの操作に使う (明るさは変えない)。
+    // 倒し続けたときのリピートで勝手に曲がり続けないよう、倒した瞬間だけ反応させる
+    if (mode == Mode::Snake && ev != input::Event::ButtonShort &&
+        ev != input::Event::ButtonLong) {
+        if (!input::lastWasRepeat()) {
+            const bool cw = ev == input::Event::LeverCwSmall || ev == input::Event::LeverCwLarge;
+            snake::onLever(cw, now);
+        }
+        return;
+    }
     switch (ev) {
         case input::Event::ButtonShort:
             nextMode(now);
@@ -394,6 +413,8 @@ void loop() {
             life_game::render(now, cfg.color);
         } else if (mode == Mode::Fireworks) {
             fireworks::render(now);
+        } else if (mode == Mode::Snake) {
+            snake::render(now, cfg.color);
         } else if (mode == Mode::TestPattern) {
             test_pattern::render(now);
         } else if (mode == Mode::Updating) {

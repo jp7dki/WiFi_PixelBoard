@@ -49,6 +49,10 @@ void saveWifi(const char* ssid, const char* password);
 // Wi-Fi 接続情報を消す (次回起動時は AP モード)
 void clearWifi();
 
+// スネークゲームの最高得点
+uint16_t loadSnakeHighScore();
+void     saveSnakeHighScore(uint16_t score);
+
 // 範囲外の値を直す (Web から変な値が来ても安全にするため)
 void sanitize(Values& v);
 

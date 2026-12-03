@@ -16,6 +16,7 @@ constexpr const char* KEY_SCROLL    = "scrollMs";
 constexpr const char* KEY_HOME      = "homeMode";
 constexpr const char* KEY_CLOCK_SEC = "clockSec";
 constexpr const char* KEY_SSID      = "ssid";
+constexpr const char* KEY_SNAKE_HI  = "snakeHi";
 constexpr const char* KEY_PASSWORD  = "pass";
 
 constexpr bool READ_WRITE = false;  // Preferences::begin の第2引数 (readOnly)
@@ -109,6 +110,21 @@ void clearWifi() {
     prefs.begin(NVS_NAMESPACE, READ_WRITE);
     prefs.remove(KEY_SSID);
     prefs.remove(KEY_PASSWORD);
+    prefs.end();
+}
+
+uint16_t loadSnakeHighScore() {
+    Preferences prefs;
+    prefs.begin(NVS_NAMESPACE, READ_WRITE);
+    const uint16_t v = prefs.getUShort(KEY_SNAKE_HI, 0);
+    prefs.end();
+    return v;
+}
+
+void saveSnakeHighScore(uint16_t score) {
+    Preferences prefs;
+    prefs.begin(NVS_NAMESPACE, READ_WRITE);
+    prefs.putUShort(KEY_SNAKE_HI, score);
     prefs.end();
 }
 

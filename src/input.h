@@ -21,6 +21,10 @@ void begin();
 // 定期的に呼ぶ (ブロックしない)。新しいイベントがあれば返し、無ければ Event::None。
 Event update();
 
+// 直前に update() が返したイベントが、レバーを倒し続けたことによるリピートなら true
+// (ゲームなど、倒した瞬間だけ反応させたい場面で使う)
+bool lastWasRepeat();
+
 const char* eventName(Event e);
 
 }  // namespace input

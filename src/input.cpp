@@ -37,6 +37,7 @@ Switch switches[] = {
 };
 
 uint32_t lastSampleMs = 0;
+bool     lastRepeat   = false;
 
 // スイッチは GND に落ちる配線 (内部プルアップ) なので LOW = 押されている
 bool readPressed(uint8_t pin) {
@@ -69,6 +70,7 @@ Event update() {
     lastSampleMs = now;
 
     Event result = Event::None;
+    bool  resultIsRepeat = false;
     for (Switch& s : switches) {
         const bool pressed = readPressed(s.pin);
         if (pressed != s.rawPressed) {
@@ -78,6 +80,7 @@ Event update() {
 
         // 一定時間変化が無ければ状態を確定する (接点のバタつきを無視)
         Event ev = Event::None;
+        bool  evIsRepeat = false;
         if (s.rawPressed != s.stablePressed &&
             now - s.rawChangedMs >= config::INPUT_DEBOUNCE_MS) {
             s.stablePressed = s.rawPressed;
@@ -100,7 +103,8 @@ Event update() {
                 static_cast<int32_t>(now - s.nextRepeatMs) >= 0) {
                 // 倒し続けている間のリピート
                 s.nextRepeatMs = now + config::LEVER_REPEAT_INTERVAL_MS;
-                ev = s.event;
+                ev         = s.event;
+                evIsRepeat = true;
             } else if (s.kind == Kind::ShortLong && !s.longFired &&
                        now - s.pressedAtMs >= config::BUTTON_LONG_PRESS_MS) {
                 s.longFired = true;
@@ -109,10 +113,16 @@ Event update() {
         }
 
         if (result == Event::None) {
-            result = ev;
+            result         = ev;
+            resultIsRepeat = evIsRepeat;
         }
     }
+    lastRepeat = resultIsRepeat;
     return result;
+}
+
+bool lastWasRepeat() {
+    return lastRepeat;
 }
 
 const char* eventName(Event e) {
