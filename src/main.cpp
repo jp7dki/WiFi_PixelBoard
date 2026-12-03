@@ -13,6 +13,7 @@
 #include "config.h"
 #include "clock_face.h"
 #include "display.h"
+#include "drawing.h"
 #include "fireworks.h"
 #include "input.h"
 #include "life_game.h"
@@ -40,6 +41,7 @@ enum class Mode : uint8_t {
     Message,      // 設定されたメッセージ
     Life,         // ライフゲーム
     Fireworks,    // 花火
+    Drawing,      // お絵かき (スマホで描いた絵)
     Snake,        // スネークゲーム (レバーで操作)
     Info,         // Wi-Fi の接続情報 (IP アドレス / AP の名前など)
     TestPattern,  // Step 2 のテストパターン
@@ -66,6 +68,7 @@ const char* modeName() {
         case Mode::Message: return "MESSAGE";
         case Mode::Life:    return "LIFE";
         case Mode::Fireworks: return "FIREWORKS";
+        case Mode::Drawing: return "DRAWING";
         case Mode::Snake:   return "SNAKE";
         case Mode::Info:    return "INFO";
         case Mode::Updating: return "UPDATING";
@@ -95,6 +98,8 @@ void enterMode(Mode m, uint32_t now) {
         case Mode::Fireworks:
             fireworks::reset(now);
             break;
+        case Mode::Drawing:
+            break;  // 毎フレーム保存済みの絵を描くので準備は不要
         case Mode::Snake:
             snake::enter(now);
             break;
@@ -117,6 +122,7 @@ void enterHome(uint32_t now) {
         case settings::HomeMode::Message: enterMode(Mode::Message, now); break;
         case settings::HomeMode::Life:    enterMode(Mode::Life, now);    break;
         case settings::HomeMode::Fireworks: enterMode(Mode::Fireworks, now); break;
+        case settings::HomeMode::Drawing:   enterMode(Mode::Drawing, now);   break;
         default:                          enterMode(Mode::Clock, now);   break;
     }
 }
@@ -148,7 +154,7 @@ void showNotice(const char* text, uint32_t now) {
 void nextMode(uint32_t now) {
     switch (mode) {
         case Mode::Clock:
-            // 時計・メッセージ・ライフゲームは、最後に選んだものを「普段の表示」として覚えておく
+            // 時計・メッセージ・ライフゲーム・花火・お絵かきは、最後に選んだものを「普段の表示」として覚えておく
             cfg.homeMode = settings::HomeMode::Message;
             scheduleSave(now);
             enterMode(Mode::Message, now);
@@ -164,6 +170,11 @@ void nextMode(uint32_t now) {
             enterMode(Mode::Fireworks, now);
             break;
         case Mode::Fireworks:
+            cfg.homeMode = settings::HomeMode::Drawing;
+            scheduleSave(now);
+            enterMode(Mode::Drawing, now);
+            break;
+        case Mode::Drawing:
             // ゲーム・接続情報・テストパターンは「普段の表示」にはしない
             enterMode(Mode::Snake, now);
             break;
@@ -267,6 +278,15 @@ void handleWebRequests(uint32_t now) {
         lastPublishMs = 0;  // Web 側の表示もすぐ更新する
     }
 
+    // スマホで描いた絵が届いたら、すぐ見えるようにお絵かき表示に切り替える
+    static uint8_t rgb[drawing::BYTES];  // 567 バイトあるのでスタックに置かない
+    if (mode != Mode::Updating && web_server::takeDrawingUpdate(rgb)) {
+        drawing::set(rgb, now);
+        if (mode != Mode::Drawing) {
+            enterMode(Mode::Drawing, now);
+        }
+    }
+
     char ssid[settings::SSID_MAX_LEN + 1];
     char password[settings::PASSWORD_MAX_LEN + 1];
     if (web_server::takeWifiUpdate(ssid, sizeof(ssid), password, sizeof(password))) {
@@ -329,6 +349,7 @@ void setup() {
     // 表示を最初に立ち上げる (Wi-Fi の準備中も画面が真っ暗にならないように)
     display::begin();
     settings::load(cfg);
+    drawing::begin();
     applyDisplaySettings();
     input::begin();
     time_keeper::begin();  // RTC から時刻を復元 (Wi-Fi が無くてもすぐ時計を出せる)
@@ -343,6 +364,7 @@ void setup() {
 
     wifi_manager::begin(cfg.ssid, cfg.password);
     web_server::begin();
+    web_server::publishDrawing(drawing::pixels());
     publishState(now);
 
     // 未設定なら最初から設定方法 (AP の名前など) を出し続ける
@@ -397,10 +419,12 @@ void loop() {
         Serial.println("[cfg] saved");
         lastPublishMs = 0;
     }
+    drawing::update(now);
     if (restartDue && static_cast<int32_t>(now - restartAtMs) >= 0) {
         if (saveDisplayDue) {
             settings::saveDisplay(cfg);
         }
+        drawing::flush();
         ESP.restart();
     }
 
@@ -413,6 +437,8 @@ void loop() {
             life_game::render(now, cfg.color);
         } else if (mode == Mode::Fireworks) {
             fireworks::render(now);
+        } else if (mode == Mode::Drawing) {
+            drawing::render();
         } else if (mode == Mode::Snake) {
             snake::render(now, cfg.color);
         } else if (mode == Mode::TestPattern) {

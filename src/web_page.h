@@ -49,6 +49,7 @@ a.link{display:inline-block;margin-top:10px;color:var(--accent);font-weight:bold
 <label><input type="radio" name="homeMode" value="message"> メッセージ</label>
 <label><input type="radio" name="homeMode" value="life"> ライフゲーム</label>
 <label><input type="radio" name="homeMode" value="fireworks"> 花火</label>
+<label><input type="radio" name="homeMode" value="drawing"> お絵かき</label>
 </div>
 
 <label>時計の形式 (24 時間表示)</label>
@@ -74,6 +75,12 @@ a.link{display:inline-block;margin-top:10px;color:var(--accent);font-weight:bold
 
 <button id="saveDisplay">表示を保存</button>
 <div class="msg" id="displayMsg"></div>
+</section>
+
+<section>
+<h2>お絵かき</h2>
+<div class="note">27×7 のマスに指でなぞって描くと、表示板にすぐ映ります。描いた絵は電源を切っても残ります。</div>
+<a class="link" href="/draw">お絵かきページを開く</a>
 </section>
 
 <section>
@@ -283,6 +290,193 @@ $('go').onclick = () => {
   $('go').disabled = true;
   xhr.send(fd);
 };
+</script>
+</body>
+</html>
+)HTML";
+
+// お絵かきページ。指でなぞると描け、描いた結果は少しまとめてから表示板へ送る
+// (1 マスごとに送ると通信が詰まるため)
+const char DRAW_HTML[] = R"HTML(<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PixelBoard お絵かき</title>
+<style>
+:root{--bg:#f4f4f6;--card:#fff;--fg:#222;--sub:#666;--accent:#e07b00;--line:#ddd}
+@media (prefers-color-scheme:dark){:root{--bg:#15161a;--card:#22242a;--fg:#eee;--sub:#aaa;--line:#3a3c44}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem;margin:4px 0 12px}
+section{background:var(--card);border-radius:12px;padding:12px;margin-bottom:16px;box-shadow:0 1px 3px #0002}
+#grid{display:grid;grid-template-columns:repeat(27,1fr);gap:2px;background:#000;padding:4px;border-radius:6px;touch-action:none;user-select:none;-webkit-user-select:none}
+#grid div{aspect-ratio:1;border-radius:2px;background:#111}
+.palette{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.sw{flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);padding:0;margin:0}
+.sw.on{outline:3px solid var(--fg);outline-offset:2px}
+.eraser{background:repeating-linear-gradient(45deg,#888 0 4px,#ccc 4px 8px)}
+input[type=color]{width:44px;height:40px;border:none;background:none;padding:0}
+.tools{display:flex;gap:8px;margin-top:12px}
+.tools button{flex:1;padding:12px;font-size:1rem;border:none;border-radius:8px;background:var(--sub);color:#fff;font-weight:bold}
+.tools button.on{background:var(--accent)}
+.msg{min-height:1.3em;margin-top:8px;font-size:.9rem;color:var(--sub)}
+a{color:var(--accent);font-weight:bold}
+</style>
+</head>
+<body>
+<main>
+<h1>お絵かき</h1>
+<section>
+<div id="grid"></div>
+<div class="palette" id="palette"></div>
+<div class="tools">
+<button id="pen" class="on" type="button">ペン</button>
+<button id="fill" type="button">塗りつぶし</button>
+<button id="clear" type="button">全部消す</button>
+</div>
+<div class="msg" id="msg">読み込み中…</div>
+</section>
+<a href="/">← 設定ページに戻る</a>
+</main>
+<script>
+const W = 27, H = 7;
+const SEND_DELAY_MS = 120;   // なぞっている間はこの間隔でまとめて送る
+const COLORS = ['#ff0000','#ff8000','#ffff00','#00ff00','#00ffff','#0040ff','#ff00ff','#ffffff'];
+const BLACK = '#000000';
+let pixels = new Array(W * H).fill(BLACK);
+let color = COLORS[0];
+let tool = 'pen';          // 'pen' か 'fill'
+let drawing = false;
+let sendTimer = null, sending = false, dirty = false;
+const $ = id => document.getElementById(id);
+const grid = $('grid');
+const cells = [];
+
+// 表示用の色 (真っ黒はマスが見えなくなるので少しだけ明るく)
+function cellBg(c) { return c === BLACK ? '#111' : c; }
+
+for (let i = 0; i < W * H; i++) {
+  const d = document.createElement('div');
+  d.dataset.i = i;
+  grid.appendChild(d);
+  cells.push(d);
+}
+function paintCell(i) { cells[i].style.background = cellBg(pixels[i]); }
+function paintAll() { for (let i = 0; i < W * H; i++) paintCell(i); }
+
+// パレット
+const swatches = [];
+function addSwatch(c, extraClass) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'sw ' + (extraClass || '');
+  if (!extraClass) b.style.background = c;
+  b.title = c === BLACK ? '消しゴム' : c;
+  b.onclick = () => selectColor(c, b);
+  $('palette').appendChild(b);
+  swatches.push(b);
+  return b;
+}
+function selectColor(c, btn) {
+  color = c;
+  swatches.forEach(s => s.classList.toggle('on', s === btn));
+}
+COLORS.forEach(c => addSwatch(c));
+const eraser = addSwatch(BLACK, 'eraser');
+const picker = document.createElement('input');
+picker.type = 'color';
+picker.value = '#ff8000';
+picker.title = '好きな色';
+picker.oninput = () => selectColor(picker.value, null);
+$('palette').appendChild(picker);
+selectColor(COLORS[0], swatches[0]);
+
+function setTool(t) {
+  tool = t;
+  $('pen').classList.toggle('on', t === 'pen');
+  $('fill').classList.toggle('on', t === 'fill');
+}
+$('pen').onclick = () => setTool('pen');
+$('fill').onclick = () => setTool('fill');
+$('clear').onclick = () => {
+  if (!confirm('全部消しますか?')) return;
+  pixels.fill(BLACK);
+  paintAll();
+  scheduleSend();
+};
+
+// 指の位置からマス番号を求める (なぞったときに要素の境目でも取りこぼさないよう座標で計算)
+function cellAt(ev) {
+  const r = grid.getBoundingClientRect();
+  const x = Math.floor((ev.clientX - r.left) / r.width * W);
+  const y = Math.floor((ev.clientY - r.top) / r.height * H);
+  if (x < 0 || x >= W || y < 0 || y >= H) return -1;
+  return y * W + x;
+}
+function plot(i) {
+  if (i < 0 || pixels[i] === color) return;
+  pixels[i] = color;
+  paintCell(i);
+  scheduleSend();
+}
+// 同じ色でつながった部分を塗る
+function floodFill(start) {
+  const from = pixels[start];
+  if (from === color) return;
+  const stack = [start];
+  while (stack.length) {
+    const i = stack.pop();
+    if (pixels[i] !== from) continue;
+    pixels[i] = color;
+    const x = i % W, y = (i / W) | 0;
+    if (x > 0) stack.push(i - 1);
+    if (x < W - 1) stack.push(i + 1);
+    if (y > 0) stack.push(i - W);
+    if (y < H - 1) stack.push(i + W);
+  }
+  paintAll();
+  scheduleSend();
+}
+grid.addEventListener('pointerdown', ev => {
+  ev.preventDefault();
+  const i = cellAt(ev);
+  if (tool === 'fill') { if (i >= 0) floodFill(i); return; }
+  drawing = true;
+  grid.setPointerCapture(ev.pointerId);
+  plot(i);
+});
+grid.addEventListener('pointermove', ev => { if (drawing) plot(cellAt(ev)); });
+['pointerup', 'pointercancel'].forEach(t => grid.addEventListener(t, () => { drawing = false; }));
+
+// 送信: 変更が続く間は SEND_DELAY_MS ごとにまとめ、送信中に変わった分は送信後にもう一度送る
+function scheduleSend() {
+  dirty = true;
+  if (!sendTimer) sendTimer = setTimeout(send, SEND_DELAY_MS);
+}
+async function send() {
+  sendTimer = null;
+  if (sending) return;
+  sending = true;
+  dirty = false;
+  const hex = pixels.map(c => c.slice(1)).join('');
+  try {
+    const r = await fetch('/api/draw', {method: 'POST', body: new URLSearchParams({pixels: hex})});
+    $('msg').textContent = r.ok ? '表示板に反映しました' : '送信できませんでした (' + r.status + ')';
+  } catch (e) {
+    $('msg').textContent = '送信できませんでした。Wi-Fi を確認してください';
+  }
+  sending = false;
+  if (dirty) scheduleSend();
+}
+
+// 表示板に保存されている絵を読み込む
+fetch('/api/draw').then(r => r.json()).then(d => {
+  for (let i = 0; i < W * H; i++) pixels[i] = '#' + d.pixels.substr(i * 6, 6).toLowerCase();
+  paintAll();
+  $('msg').textContent = 'マスをなぞって描いてください';
+}).catch(() => { paintAll(); $('msg').textContent = '絵を読み込めませんでした'; });
 </script>
 </body>
 </html>

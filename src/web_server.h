@@ -9,6 +9,7 @@
 
 #include <stddef.h>
 
+#include "drawing.h"
 #include "settings.h"
 
 namespace web_server {
@@ -23,5 +24,11 @@ bool takeDisplayUpdate(settings::Values& out);
 
 // Web から Wi-Fi 設定が来ていれば書き込み true を返す (呼び出し側で保存・再起動する)
 bool takeWifiUpdate(char* ssid, size_t ssidSize, char* password, size_t passwordSize);
+
+// 現在の絵を Web 側に渡す (起動時に 1 回呼ぶ。以後は Web 側が最新を保持する)
+void publishDrawing(const uint8_t* rgb);
+
+// スマホから新しい絵が届いていれば out (drawing::BYTES バイト) に書き込み true を返す
+bool takeDrawingUpdate(uint8_t* out);
 
 }  // namespace web_server

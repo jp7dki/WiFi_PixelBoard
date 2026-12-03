@@ -17,6 +17,7 @@ enum class HomeMode : uint8_t {
     Message = 1,
     Life      = 2,  // ライフゲーム
     Fireworks = 3,  // 花火
+    Drawing   = 4,  // お絵かき
     Count,          // 種類の数 (範囲チェック用)
 };
 

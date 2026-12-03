@@ -31,6 +31,8 @@ bool             hasPendingDisplay = false;
 char             pendingSsid[settings::SSID_MAX_LEN + 1] = "";
 char             pendingPassword[settings::PASSWORD_MAX_LEN + 1] = "";
 bool             hasPendingWifi = false;
+uint8_t          drawingCopy[drawing::BYTES] = {};  // GET /api/draw で返す最新の絵
+bool             hasPendingDrawing = false;
 
 // "#RRGGBB" → Rgb。形式が違えば false
 bool parseColor(const String& s, display::Rgb& out) {
@@ -199,6 +201,66 @@ void handleScan(AsyncWebServerRequest* req) {
     sendJson(req, doc);
 }
 
+// 0〜15 の 16 進数字 1 文字を数値に。16 進でなければ -1
+int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+constexpr size_t HEX_PER_BYTE = 2;
+
+// GET /api/draw : 現在の絵 ("RRGGBB" を左上から横方向に 189 個並べた文字列)
+void handleGetDrawing(AsyncWebServerRequest* req) {
+    static const char HEX_CHARS[] = "0123456789ABCDEF";
+    String hex;
+    hex.reserve(drawing::BYTES * HEX_PER_BYTE);
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        for (size_t i = 0; i < drawing::BYTES; i++) {
+            hex += HEX_CHARS[drawingCopy[i] >> 4];
+            hex += HEX_CHARS[drawingCopy[i] & 0x0F];
+        }
+    }
+    JsonDocument doc;
+    doc["width"]  = config::MATRIX_WIDTH;
+    doc["height"] = config::MATRIX_HEIGHT;
+    doc["pixels"] = hex;
+    sendJson(req, doc);
+}
+
+// POST /api/draw : 新しい絵 (形式は GET と同じ)
+void handlePostDrawing(AsyncWebServerRequest* req) {
+    if (!req->hasParam("pixels", true)) {
+        sendError(req, HTTP_BAD_REQUEST, "pixels required");
+        return;
+    }
+    const String& hex = req->getParam("pixels", true)->value();
+    if (hex.length() != drawing::BYTES * HEX_PER_BYTE) {
+        sendError(req, HTTP_BAD_REQUEST, "bad pixels length");
+        return;
+    }
+    uint8_t rgb[drawing::BYTES];
+    for (size_t i = 0; i < drawing::BYTES; i++) {
+        const int hi = hexDigit(hex[i * HEX_PER_BYTE]);
+        const int lo = hexDigit(hex[i * HEX_PER_BYTE + 1]);
+        if (hi < 0 || lo < 0) {
+            sendError(req, HTTP_BAD_REQUEST, "bad pixels");
+            return;
+        }
+        rgb[i] = static_cast<uint8_t>(hi << 4 | lo);
+    }
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        memcpy(drawingCopy, rgb, sizeof(drawingCopy));
+        hasPendingDrawing = true;
+    }
+    JsonDocument doc;
+    doc["ok"] = true;
+    sendJson(req, doc);
+}
+
 // 更新ページと書き込みはパスワード必須 (同じ Wi-Fi の第三者に書き換えさせないため)
 bool authorized(AsyncWebServerRequest* req) {
     return req->authenticate(config::OTA_USER, config::OTA_PASSWORD);
@@ -271,6 +333,11 @@ void begin() {
     server.on("/api/display", HTTP_POST, handlePostDisplay);
     server.on("/api/wifi", HTTP_POST, handlePostWifi);
     server.on("/api/scan", HTTP_GET, handleScan);
+    server.on("/draw", HTTP_GET, [](AsyncWebServerRequest* req) {
+        req->send(HTTP_OK, "text/html; charset=utf-8", web_page::DRAW_HTML);
+    });
+    server.on("/api/draw", HTTP_GET, handleGetDrawing);
+    server.on("/api/draw", HTTP_POST, handlePostDrawing);
     server.on("/update", HTTP_GET, handleUpdatePage);
     server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
     server.onNotFound(handleNotFound);
@@ -305,6 +372,21 @@ bool takeWifiUpdate(char* ssid, size_t ssidSize, char* password, size_t password
     strncpy(password, pendingPassword, passwordSize - 1);
     password[passwordSize - 1] = '\0';
     hasPendingWifi = false;
+    return true;
+}
+
+void publishDrawing(const uint8_t* rgb) {
+    std::lock_guard<std::mutex> guard(lock);
+    memcpy(drawingCopy, rgb, sizeof(drawingCopy));
+}
+
+bool takeDrawingUpdate(uint8_t* out) {
+    std::lock_guard<std::mutex> guard(lock);
+    if (!hasPendingDrawing) {
+        return false;
+    }
+    memcpy(out, drawingCopy, sizeof(drawingCopy));
+    hasPendingDrawing = false;
     return true;
 }
 
