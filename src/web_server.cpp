@@ -32,15 +32,6 @@ char             pendingSsid[settings::SSID_MAX_LEN + 1] = "";
 char             pendingPassword[settings::PASSWORD_MAX_LEN + 1] = "";
 bool             hasPendingWifi = false;
 
-// 普段の表示 → Web 上での名前
-const char* homeModeName(settings::HomeMode m) {
-    switch (m) {
-        case settings::HomeMode::Message: return "message";
-        case settings::HomeMode::Life:    return "life";
-        default:                          return "clock";
-    }
-}
-
 // "#RRGGBB" → Rgb。形式が違えば false
 bool parseColor(const String& s, display::Rgb& out) {
     constexpr size_t COLOR_TEXT_LEN = 7;
@@ -86,7 +77,7 @@ void handleGetSettings(AsyncWebServerRequest* req) {
         doc["color"]        = color;
         doc["brightness"]   = published.brightnessLevel + 1;  // 画面上は 1 始まり
         doc["scrollStepMs"] = published.scrollStepMs;
-        doc["homeMode"]     = homeModeName(published.homeMode);
+        doc["homeMode"]     = settings::homeModeKey(published.homeMode);
         doc["clockSeconds"] = published.clockShowSeconds;
         doc["ssid"]         = published.ssid;   // パスワードは返さない
         doc["status"]       = statusText;
@@ -133,13 +124,7 @@ void handlePostDisplay(AsyncWebServerRequest* req) {
     }
     if (req->hasParam("homeMode", true)) {
         const String& m = req->getParam("homeMode", true)->value();
-        if (m == "clock") {
-            v.homeMode = settings::HomeMode::Clock;
-        } else if (m == "message") {
-            v.homeMode = settings::HomeMode::Message;
-        } else if (m == "life") {
-            v.homeMode = settings::HomeMode::Life;
-        } else {
+        if (!settings::parseHomeMode(m.c_str(), v.homeMode)) {
             sendError(req, HTTP_BAD_REQUEST, "bad homeMode");
             return;
         }

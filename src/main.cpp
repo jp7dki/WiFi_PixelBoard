@@ -3,7 +3,7 @@
 //
 // 操作:
 //   押しボタン短押し … 次のモード
-//       時計 → メッセージ → ライフゲーム → 接続情報 → テストパターン 1〜7 → 時計 …
+//       時計 → メッセージ → ライフゲーム → 花火 → 接続情報 → テストパターン 1〜7 → 時計 …
 //   押しボタン長押し (3 秒) … Wi-Fi 設定を消して再起動 (AP モードで起動し直す)
 //   レバー CW  小/大  … 輝度を 少し/大きく 上げる
 //   レバー CCW 小/大  … 輝度を 少し/大きく 下げる
@@ -13,6 +13,7 @@
 #include "config.h"
 #include "clock_face.h"
 #include "display.h"
+#include "fireworks.h"
 #include "input.h"
 #include "life_game.h"
 #include "ota.h"
@@ -37,6 +38,7 @@ enum class Mode : uint8_t {
     Clock,        // 時計
     Message,      // 設定されたメッセージ
     Life,         // ライフゲーム
+    Fireworks,    // 花火
     Info,         // Wi-Fi の接続情報 (IP アドレス / AP の名前など)
     TestPattern,  // Step 2 のテストパターン
     Updating,     // OTA 書き込み中の進み具合バー
@@ -61,6 +63,7 @@ const char* modeName() {
         case Mode::Clock:   return "CLOCK";
         case Mode::Message: return "MESSAGE";
         case Mode::Life:    return "LIFE";
+        case Mode::Fireworks: return "FIREWORKS";
         case Mode::Info:    return "INFO";
         case Mode::Updating: return "UPDATING";
         default:            return test_pattern::currentName();
@@ -86,6 +89,9 @@ void enterMode(Mode m, uint32_t now) {
         case Mode::Life:
             life_game::reset(now);  // 入るたびに新しいランダム配置から始める
             break;
+        case Mode::Fireworks:
+            fireworks::reset(now);
+            break;
         case Mode::Info:
             wifi_manager::describe(infoText, sizeof(infoText));
             scroller::setText(infoText, now);
@@ -104,17 +110,11 @@ void enterHome(uint32_t now) {
     switch (cfg.homeMode) {
         case settings::HomeMode::Message: enterMode(Mode::Message, now); break;
         case settings::HomeMode::Life:    enterMode(Mode::Life, now);    break;
+        case settings::HomeMode::Fireworks: enterMode(Mode::Fireworks, now); break;
         default:                          enterMode(Mode::Clock, now);   break;
     }
 }
 
-const char* homeModeName() {
-    switch (cfg.homeMode) {
-        case settings::HomeMode::Message: return "message";
-        case settings::HomeMode::Life:    return "life";
-        default:                          return "clock";
-    }
-}
 
 // 設定を少し後でまとめて保存する (連続操作でフラッシュに何度も書かないため)
 void scheduleSave(uint32_t now) {
@@ -153,6 +153,11 @@ void nextMode(uint32_t now) {
             enterMode(Mode::Life, now);
             break;
         case Mode::Life:
+            cfg.homeMode = settings::HomeMode::Fireworks;
+            scheduleSave(now);
+            enterMode(Mode::Fireworks, now);
+            break;
+        case Mode::Fireworks:
             // 接続情報・テストパターンは一時的な確認用なので「普段の表示」は変えない
             enterMode(Mode::Info, now);
             break;
@@ -313,7 +318,7 @@ void setup() {
     enterHome(now);
 
     Serial.printf("[cfg] home=%s seconds=%d message=\"%s\" brightness=%u/%u scroll=%ums ssid=\"%s\"\n",
-                  homeModeName(),
+                  settings::homeModeKey(cfg.homeMode),
                   cfg.clockShowSeconds, cfg.message, cfg.brightnessLevel + 1,
                   config::BRIGHTNESS_LEVEL_COUNT, cfg.scrollStepMs, cfg.ssid);
 
@@ -387,6 +392,8 @@ void loop() {
             clock_face::render(cfg.clockShowSeconds, cfg.color);
         } else if (mode == Mode::Life) {
             life_game::render(now, cfg.color);
+        } else if (mode == Mode::Fireworks) {
+            fireworks::render(now);
         } else if (mode == Mode::TestPattern) {
             test_pattern::render(now);
         } else if (mode == Mode::Updating) {

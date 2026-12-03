@@ -36,6 +36,29 @@ void copyString(char* dst, size_t dstSize, const char* src) {
 
 }  // namespace
 
+namespace {
+// HomeMode の並び順と一致させること
+const char* const HOME_MODE_KEYS[] = {"clock", "message", "life", "fireworks"};
+static_assert(sizeof(HOME_MODE_KEYS) / sizeof(HOME_MODE_KEYS[0]) ==
+                  static_cast<size_t>(HomeMode::Count),
+              "HOME_MODE_KEYS と HomeMode の数が合わない");
+}  // namespace
+
+const char* homeModeKey(HomeMode m) {
+    const uint8_t i = static_cast<uint8_t>(m);
+    return i < static_cast<uint8_t>(HomeMode::Count) ? HOME_MODE_KEYS[i] : HOME_MODE_KEYS[0];
+}
+
+bool parseHomeMode(const char* key, HomeMode& out) {
+    for (uint8_t i = 0; i < static_cast<uint8_t>(HomeMode::Count); i++) {
+        if (strcmp(key, HOME_MODE_KEYS[i]) == 0) {
+            out = static_cast<HomeMode>(i);
+            return true;
+        }
+    }
+    return false;
+}
+
 void load(Values& v) {
     Preferences prefs;
     // 初回起動時は名前空間が無く読み取り専用で開けないので、書き込み可で開く
@@ -99,8 +122,7 @@ void sanitize(Values& v) {
     if (v.scrollStepMs > config::SCROLL_STEP_MS_MAX) {
         v.scrollStepMs = config::SCROLL_STEP_MS_MAX;
     }
-    if (v.homeMode != HomeMode::Clock && v.homeMode != HomeMode::Message &&
-        v.homeMode != HomeMode::Life) {
+    if (static_cast<uint8_t>(v.homeMode) >= static_cast<uint8_t>(HomeMode::Count)) {
         v.homeMode = HomeMode::Clock;
     }
 }

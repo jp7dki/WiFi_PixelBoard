@@ -15,8 +15,14 @@ constexpr uint8_t PASSWORD_MAX_LEN = 64;
 enum class HomeMode : uint8_t {
     Clock   = 0,
     Message = 1,
-    Life    = 2,  // ライフゲーム
+    Life      = 2,  // ライフゲーム
+    Fireworks = 3,  // 花火
+    Count,          // 種類の数 (範囲チェック用)
 };
+
+// 普段の表示 ⇔ Web 上での名前 ("clock" など)
+const char* homeModeKey(HomeMode m);
+bool        parseHomeMode(const char* key, HomeMode& out);
 
 struct Values {
     // 表示
