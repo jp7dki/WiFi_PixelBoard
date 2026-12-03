@@ -22,10 +22,16 @@ constexpr uint8_t H = config::MATRIX_HEIGHT;
 // となり、「縁が濃く、中まで光の筋が詰まった丸」に見える。ここではこれをそのまま計算する。
 // 動きは「①全方向へ同じ速さで飛び出す → ②空気抵抗で止まる → ③重力で垂れ下がり消える」。
 constexpr float GRAVITY          = 7.0f;   // 打ち上げ玉の減速 [px/s^2]
-constexpr float ROCKET_SPEED_MIN = 7.0f;   // 打ち上げの初速 [px/s] (上向き)
-constexpr float ROCKET_SPEED_MAX = 9.0f;
-constexpr float BURST_Y_MIN      = 2.6f;   // 弾ける高さ (0 = 最上段)。球が上下に収まるよう中央付近
-constexpr float BURST_Y_MAX      = 3.4f;
+// 弾ける高さ (0 = 最上段, 6 = 最下段)。毎回この範囲でばらつかせる。
+// 高い所で弾けた花火は上が、低い所のものは下が少し画面からはみ出すが、
+// それも本物らしさになる
+constexpr float BURST_Y_HIGH     = 0.5f;   // 一番高く上がるとき
+constexpr float BURST_Y_LOW      = 4.0f;   // 一番低いとき
+// 本物の玉は上がる勢いがほぼなくなった所 (一番高い所) で弾ける。
+// 狙った高さにちょうど届く初速より少しだけ速く打ち出し、減速しきる直前で弾けさせる
+constexpr float ROCKET_OVERSHOOT = 1.08f;
+// 小さい玉ほど低い所で開く (大きな玉ほど高く上がる)。一番低いときの大きさの割合
+constexpr float LOW_BURST_SCALE  = 0.75f;
 constexpr float RADIUS_MIN       = 2.8f;   // 広がりきったときの球の半径 [px]
 constexpr float RADIUS_MAX       = 3.8f;
 constexpr float RADIUS_WIDE_MAX  = 1.25f;  // 横長の画面を活かして横にこの倍率まで広げることがある
@@ -176,8 +182,10 @@ void launch() {
             r.active = true;
             r.x      = randf(3, W - 4);
             r.y      = H - 1;
-            r.vy     = -randf(ROCKET_SPEED_MIN, ROCKET_SPEED_MAX);
-            r.burstY = randf(BURST_Y_MIN, BURST_Y_MAX);
+            r.burstY = randf(BURST_Y_HIGH, BURST_Y_LOW);
+            // 一定の減速 g で高さ h まで上がるのに必要な初速は √(2gh)
+            const float rise = r.y - r.burstY;
+            r.vy     = -sqrtf(2.0f * GRAVITY * rise) * ROCKET_OVERSHOOT;
             return;
         }
     }
@@ -226,7 +234,10 @@ void scatterSphere(const Rocket& r, uint8_t count, float radius, float wide,
 }
 
 void burst(const Rocket& r) {
-    const float radius = randf(RADIUS_MIN, RADIUS_MAX);
+    // 低い所で弾けたものほど小さくする (0 = 一番高い, 1 = 一番低い)
+    const float lowness = (r.y - BURST_Y_HIGH) / (BURST_Y_LOW - BURST_Y_HIGH);
+    const float scale   = 1.0f + (LOW_BURST_SCALE - 1.0f) * lowness;
+    const float radius  = randf(RADIUS_MIN, RADIUS_MAX) * scale;
     const float wide   = randf(1.0f, RADIUS_WIDE_MAX);
     const float change = randf(CHANGE_AT_MIN, CHANGE_AT_MAX);
     const uint8_t shellCount = randRange(SHELL_STARS_MIN, SHELL_STARS_MAX);
