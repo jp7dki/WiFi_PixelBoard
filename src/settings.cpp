@@ -39,7 +39,7 @@ void copyString(char* dst, size_t dstSize, const char* src) {
 
 namespace {
 // HomeMode の並び順と一致させること
-const char* const HOME_MODE_KEYS[] = {"clock", "message", "life", "fireworks", "drawing"};
+const char* const HOME_MODE_KEYS[] = {"clock", "message", "life", "fireworks", "drawing", "snow"};
 static_assert(sizeof(HOME_MODE_KEYS) / sizeof(HOME_MODE_KEYS[0]) ==
                   static_cast<size_t>(HomeMode::Count),
               "HOME_MODE_KEYS と HomeMode の数が合わない");

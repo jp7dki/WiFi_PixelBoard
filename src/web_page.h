@@ -49,6 +49,7 @@ a.link{display:inline-block;margin-top:10px;color:var(--accent);font-weight:bold
 <label><input type="radio" name="homeMode" value="message"> メッセージ</label>
 <label><input type="radio" name="homeMode" value="life"> ライフゲーム</label>
 <label><input type="radio" name="homeMode" value="fireworks"> 花火</label>
+<label><input type="radio" name="homeMode" value="snow"> 雪</label>
 <label><input type="radio" name="homeMode" value="drawing"> お絵かき</label>
 </div>
 

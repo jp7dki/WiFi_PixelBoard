@@ -21,6 +21,7 @@
 #include "scroller.h"
 #include "settings.h"
 #include "snake.h"
+#include "snow.h"
 #include "test_pattern.h"
 #include "time_keeper.h"
 #include "web_server.h"
@@ -41,6 +42,7 @@ enum class Mode : uint8_t {
     Message,      // 設定されたメッセージ
     Life,         // ライフゲーム
     Fireworks,    // 花火
+    Snow,         // 雪
     Drawing,      // お絵かき (スマホで描いた絵)
     Snake,        // スネークゲーム (レバーで操作)
     Info,         // Wi-Fi の接続情報 (IP アドレス / AP の名前など)
@@ -68,6 +70,7 @@ const char* modeName() {
         case Mode::Message: return "MESSAGE";
         case Mode::Life:    return "LIFE";
         case Mode::Fireworks: return "FIREWORKS";
+        case Mode::Snow:    return "SNOW";
         case Mode::Drawing: return "DRAWING";
         case Mode::Snake:   return "SNAKE";
         case Mode::Info:    return "INFO";
@@ -98,6 +101,9 @@ void enterMode(Mode m, uint32_t now) {
         case Mode::Fireworks:
             fireworks::reset(now);
             break;
+        case Mode::Snow:
+            snow::reset(now);
+            break;
         case Mode::Drawing:
             break;  // 毎フレーム保存済みの絵を描くので準備は不要
         case Mode::Snake:
@@ -122,6 +128,7 @@ void enterHome(uint32_t now) {
         case settings::HomeMode::Message: enterMode(Mode::Message, now); break;
         case settings::HomeMode::Life:    enterMode(Mode::Life, now);    break;
         case settings::HomeMode::Fireworks: enterMode(Mode::Fireworks, now); break;
+        case settings::HomeMode::Snow:      enterMode(Mode::Snow, now);      break;
         case settings::HomeMode::Drawing:   enterMode(Mode::Drawing, now);   break;
         default:                          enterMode(Mode::Clock, now);   break;
     }
@@ -154,7 +161,7 @@ void showNotice(const char* text, uint32_t now) {
 void nextMode(uint32_t now) {
     switch (mode) {
         case Mode::Clock:
-            // 時計・メッセージ・ライフゲーム・花火・お絵かきは、最後に選んだものを「普段の表示」として覚えておく
+            // 時計・メッセージ・ライフゲーム・花火・雪・お絵かきは、最後に選んだものを「普段の表示」として覚えておく
             cfg.homeMode = settings::HomeMode::Message;
             scheduleSave(now);
             enterMode(Mode::Message, now);
@@ -170,6 +177,11 @@ void nextMode(uint32_t now) {
             enterMode(Mode::Fireworks, now);
             break;
         case Mode::Fireworks:
+            cfg.homeMode = settings::HomeMode::Snow;
+            scheduleSave(now);
+            enterMode(Mode::Snow, now);
+            break;
+        case Mode::Snow:
             cfg.homeMode = settings::HomeMode::Drawing;
             scheduleSave(now);
             enterMode(Mode::Drawing, now);
@@ -437,6 +449,8 @@ void loop() {
             life_game::render(now, cfg.color);
         } else if (mode == Mode::Fireworks) {
             fireworks::render(now);
+        } else if (mode == Mode::Snow) {
+            snow::render(now);
         } else if (mode == Mode::Drawing) {
             drawing::render();
         } else if (mode == Mode::Snake) {
