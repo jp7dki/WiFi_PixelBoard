@@ -242,6 +242,19 @@ pio run -e pixelboard_ota -t upload
 3. ユーザー名 `admin`、パスワード `pixelboard` でログイン
 4. `firmware.bin` を選んで「書き込む」→ 完了後 10 秒で設定ページに戻ります
 
+**方法 3: スマホから(ビルド済みファイルを使う)**
+リポジトリの `firmware/firmware.bin` に、ビルド済みの書き込み用ファイルを置いています(PC が無くても更新できます)。
+1. スマホのブラウザで GitHub のリポジトリを開き、使いたいブランチの `firmware/firmware.bin` を開く
+2. 「Download raw file」(下向き矢印のボタン)でスマホに保存する
+   - 直接ダウンロードする URL の例(ブランチ `claude/brave-franklin-yryvy8` の場合):
+     `https://github.com/jp7dki/WiFi_PixelBoard/raw/claude/brave-franklin-yryvy8/firmware/firmware.bin`
+3. 表示板と同じ Wi-Fi で `http://pixelboard.local/update` を開き、`admin` / `pixelboard` でログイン
+   - iPhone などで `pixelboard.local` が開けないときは、表示板に流れる IP アドレスで開く
+4. 「ファイルを選択」で保存した `firmware.bin` を選び、「書き込む」
+
+> `firmware/firmware.bin` はプログラムを変更するたびに作り直してコミットしています。
+> 自分でプログラムを変えた場合は、方法 1 か 2 で自分のビルドを書き込んでください(このファイルは古いままです)。
+
 > **OTA パスワードの変更(推奨)**: 初期値 `pixelboard` は推測されやすいので変更をおすすめします。
 > `include/config.h` の `OTA_PASSWORD` と `platformio.ini` の `--auth=` の両方を変え、一度 USB で書き込んでください。
 
